@@ -1,22 +1,26 @@
 package io.github.julardepick.scheduler.ui.timetable
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,15 +28,24 @@ import io.github.julardepick.scheduler.data.model.Timetable
 import io.github.julardepick.scheduler.data.repository.SchedulerRepository
 import io.github.julardepick.scheduler.domain.SessionBlock
 import io.github.julardepick.scheduler.domain.TimeFormat
+import io.github.julardepick.scheduler.domain.TimetableQuery
 import io.github.julardepick.scheduler.domain.WeekMath
-import io.github.julardepick.scheduler.ui.components.AuthorFooter
+import io.github.julardepick.scheduler.ui.components.AppIconButton
 import io.github.julardepick.scheduler.ui.components.EmptyHint
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
+import io.github.julardepick.scheduler.ui.theme.Control
+import io.github.julardepick.scheduler.ui.theme.Radii
+import io.github.julardepick.scheduler.ui.components.rememberToday
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Spacing
+import kotlinx.coroutines.delay
 
-/* 课程表页: 单行周次条、固定表头网格、只读详情入口与作者页脚 */
+/*
+ * 课表页: 顶部周次条与新增入口,随后是学期提示与网格,空表时给出唯一主动作。
+ * 周次经 rememberSaveable 保存,切换标签与旋转后回到同一周;
+ * 横纵滚动位置由网格自身的可保存滚动状态维持。
+ */
 @Composable
 fun TimetableScreen(
     repository: SchedulerRepository,
@@ -49,39 +62,79 @@ fun TimetableScreen(
     }
 
     val currentWeek = WeekMath.currentWeek(timetable)
-    val todayWeek = WeekMath.weekOf(WeekMath.today(), timetable.startEpochDay)
-    var week by remember(timetable.id) { mutableIntStateOf(currentWeek) }
+    val todayWeek = WeekMath.weekOf(rememberToday(), timetable.startEpochDay)
+    var week by rememberSaveable(timetable.id) { mutableIntStateOf(currentWeek) }
     val shownWeek = week.coerceIn(Timetable.MIN_TOTAL_WEEKS, timetable.totalWeeks)
     var selected by remember { mutableStateOf<SessionBlock?>(null) }
+    var highlight by remember { mutableStateOf<String?>(null) }
     val hasCourses = data.courses.any { it.timetableId == timetable.id }
+    /* 本周是否有可绘制的课次, 用于在网格之上给出提示而不是把网格藏起来 */
+    val weekHasBlocks = remember(data.sessions, data.courses, shownWeek, timetable.id) {
+        TimetableQuery.weekBlocks(data, timetable.id, shownWeek).isNotEmpty()
+    }
+
+    /* 保存课程后跳回该课程首个课次所在周,并短暂强调对应块 */
+    LaunchedEffect(timetable.id, data.sessions) {
+        val courseId = TimetableReveal.take(timetable.id) ?: return@LaunchedEffect
+        val firstWeek = data.sessions
+            .filter { it.courseId == courseId }
+            .flatMap { it.weeks.weeks() }
+            .minOrNull() ?: return@LaunchedEffect
+        week = firstWeek.coerceIn(Timetable.MIN_TOTAL_WEEKS, timetable.totalWeeks)
+        highlight = courseId
+        delay(HIGHLIGHT_MILLIS)
+        highlight = null
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
-        TimetableHeader(
-            week = shownWeek,
-            totalWeeks = timetable.totalWeeks,
-            currentWeek = currentWeek,
-            onPrevious = { week = (shownWeek - 1).coerceAtLeast(Timetable.MIN_TOTAL_WEEKS) },
-            onNext = { week = (shownWeek + 1).coerceAtMost(timetable.totalWeeks) },
-            onCurrent = { week = currentWeek },
-            onAdd = { onEditCourse(null) },
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = Spacing.pageHorizontal, end = Spacing.sm, top = Spacing.xs, bottom = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WeekSelector(
+                week = shownWeek,
+                totalWeeks = timetable.totalWeeks,
+                currentWeek = currentWeek,
+                onPrevious = { week = shownWeek - 1 },
+                onNext = { week = shownWeek + 1 },
+                onCurrent = { week = currentWeek },
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(Control.actionGap))
+            AppIconButton(
+                icon = Icons.Default.Add,
+                contentDescription = ADD_LABEL,
+                onClick = { onEditCourse(null) },
+            )
+        }
         TermNotice(timetable = timetable, todayWeek = todayWeek)
-        if (hasCourses) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             TimetableGrid(
                 data = data,
                 timetable = timetable,
                 week = shownWeek,
                 showWeekend = data.settings.showWeekend,
+                density = data.settings.density,
                 onBlockClick = { selected = it },
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                highlightCourseId = highlight,
+                modifier = Modifier.fillMaxSize(),
             )
-        } else {
-            EmptyTimetable(
-                onAdd = { onEditCourse(null) },
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
+            if (!weekHasBlocks) {
+                val semantic = LocalSemanticColors.current
+                val typography = LocalAppTypography.current
+                Text(
+                    text = if (hasCourses) EMPTY_WEEK_HINT else EMPTY_TIMETABLE_HINT,
+                    style = typography.caption,
+                    color = semantic.onSurfaceVariant,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .background(semantic.surface, RoundedCornerShape(Radii.panel))
+                        .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                )
+            }
         }
-        AuthorFooter()
     }
 
     val block = selected
@@ -105,51 +158,18 @@ fun TimetableScreen(
     }
 }
 
-/* 顶部单行: 左侧周次切换,右侧回到本周与新增入口 */
-@Composable
-private fun TimetableHeader(
-    week: Int,
-    totalWeeks: Int,
-    currentWeek: Int,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onCurrent: () -> Unit,
-    onAdd: () -> Unit,
-) {
-    val semantic = LocalSemanticColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = Spacing.lg, end = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        WeekSelector(
-            week = week,
-            totalWeeks = totalWeeks,
-            currentWeek = currentWeek,
-            onPrevious = onPrevious,
-            onNext = onNext,
-            onCurrent = onCurrent,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onAdd) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = "添加课程",
-                tint = semantic.onSurface,
-            )
-        }
-    }
-}
-
-/* 学期未开始或已超出总周数时的提示条 */
+/* 学期未开始或已超出总周数时的状态行 */
 @Composable
 private fun TermNotice(timetable: Timetable, todayWeek: Int) {
     val typography = LocalAppTypography.current
     val semantic = LocalSemanticColors.current
     val text = when {
-        todayWeek < FIRST_WEEK -> "学期尚未开始,第 1 周从 ${TimeFormat.date(WeekMath.startDate(timetable))} 开始"
-        todayWeek > timetable.totalWeeks -> "已超出学期周次,本表共 ${timetable.totalWeeks} 周"
+        todayWeek < FIRST_WEEK ->
+            "第 1 周从 " + TimeFormat.date(WeekMath.startDate(timetable)) + " 开始"
+
+        todayWeek > timetable.totalWeeks ->
+            "已超出学期,本表共 " + timetable.totalWeeks + " 周"
+
         else -> return
     }
     Text(
@@ -159,21 +179,41 @@ private fun TermNotice(timetable: Timetable, todayWeek: Int) {
         modifier = Modifier
             .fillMaxWidth()
             .background(semantic.surfaceVariant)
-            .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+            .padding(horizontal = Spacing.pageHorizontal, vertical = Spacing.xs),
     )
 }
 
-/* 无课程时的空态,保留添加入口 */
-@Composable
-private fun EmptyTimetable(onAdd: () -> Unit, modifier: Modifier = Modifier) {
-    EmptyHint(
-        text = EMPTY_COURSE_HINT,
-        modifier = modifier,
-        actionLabel = "添加课程",
-        onAction = onAdd,
-    )
+
+/*
+ * 保存课程后的定位请求,由课程编辑页写入、课表页消费一次,
+ * 使编辑非本周课程返回后仍能看到刚保存的结果。
+ */
+internal object TimetableReveal {
+    private var timetableId: String? = null
+    private var courseId: String? = null
+
+    fun request(timetableId: String, courseId: String) {
+        this.timetableId = timetableId
+        this.courseId = courseId
+    }
+
+    fun take(timetableId: String): String? {
+        if (this.timetableId != timetableId) return null
+        val pending = courseId
+        this.timetableId = null
+        courseId = null
+        return pending
+    }
 }
 
+/* 学期首周序号 */
 private const val FIRST_WEEK = 1
 
-private const val EMPTY_COURSE_HINT = "还没有课程,点击下方按钮添加"
+
+/* 保存定位的高亮时长 */
+private const val HIGHLIGHT_MILLIS = 1500L
+
+private const val ADD_LABEL = "添加课程"
+
+private const val EMPTY_TIMETABLE_HINT = "还没有课程,点右上角添加"
+private const val EMPTY_WEEK_HINT = "本周没有课"

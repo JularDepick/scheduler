@@ -6,8 +6,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,30 +17,27 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.julardepick.scheduler.data.import.ImportCounts
@@ -53,14 +49,20 @@ import io.github.julardepick.scheduler.data.import.ImportStrategy
 import io.github.julardepick.scheduler.data.import.ImportTally
 import io.github.julardepick.scheduler.data.model.Diagnostic
 import io.github.julardepick.scheduler.data.model.DiagnosticLevel
+import io.github.julardepick.scheduler.ui.LocalExitGuard
+import io.github.julardepick.scheduler.ui.components.AppButton
+import io.github.julardepick.scheduler.ui.components.AppButtonTone
+import io.github.julardepick.scheduler.ui.components.AppDivider
 import io.github.julardepick.scheduler.ui.components.AppMessageHost
-import io.github.julardepick.scheduler.ui.components.AuthorFooter
+import io.github.julardepick.scheduler.ui.components.AppTextButton
+import io.github.julardepick.scheduler.ui.components.AppTextTone
+import io.github.julardepick.scheduler.ui.components.AppTopBar
 import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
 import io.github.julardepick.scheduler.ui.components.EmptyHint
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
+import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
-import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 import kotlinx.coroutines.CoroutineScope
@@ -69,9 +71,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /*
- * 导入页,分选择文件、预览与结果三态。
- * 三态共用同一版式: 顶部标题、可滚动内容与贴底动作条;预览显示识别结论、计数、
- * 按级别分组的问题清单与策略选择,阻断时只保留问题清单与关闭。
+ * 导入页。三态共用同一版式: 顶部标题与状态行、中部可滚动内容、底部固定动作;
+ * 退出统一走返回确认通道,不再同时保留上下两个关闭出口。
  */
 @Composable
 fun ImportScreen(
@@ -83,29 +84,58 @@ fun ImportScreen(
     val scope = rememberCoroutineScope()
     val message = LocalAppMessage.current
     val colors = LocalSemanticColors.current
-    var stage by remember { mutableStateOf<ImportStage>(ImportStage.Picking) }
+    val guard = LocalExitGuard.current
+    var draft by remember { mutableStateOf<ImportDraft?>(null) }
+    var result by remember { mutableStateOf<ImportResult?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var strategy by rememberSaveable { mutableStateOf(ImportStrategy.MERGE) }
+    var pickedUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var loadedUri by remember { mutableStateOf<String?>(null) }
+
+    /* 预览态存在未写入的草稿,退出前需要确认 */
+    LaunchedEffect(draft) { guard.setDirty(draft != null) }
+    DisposableEffect(Unit) { onDispose { guard.setDirty(false) } }
+
+    fun close() = guard.requestExit(onClose)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            busy = true
-            scope.launch {
-                val payload = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openInputStream(uri)?.use { stream -> stream.readBytes() }
-                    }.getOrNull()
-                }
-                if (payload == null) {
-                    busy = false
-                    stage = ImportStage.Failed("无法读取所选文件")
-                    return@launch
-                }
-                val fileName = withContext(Dispatchers.IO) { displayNameOf(context, uri) }
-                val draft = importService.inspect(payload, fileName)
-                busy = false
-                stage = ImportStage.Reviewing(draft = draft, strategy = ImportStrategy.MERGE)
-            }
+            pickedUri = uri.toString()
+            result = null
+            failure = null
         }
+    }
+
+    /* 选择结果或旋转后的还原都经同一入口读取,读到后立即识别 */
+    LaunchedEffect(pickedUri) {
+        val uriText = pickedUri ?: return@LaunchedEffect
+        if (uriText == loadedUri) return@LaunchedEffect
+        loadedUri = uriText
+        val uri = Uri.parse(uriText)
+        busy = true
+        val payload = withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream -> stream.readBytes() }
+            }.getOrNull()
+        }
+        if (payload == null) {
+            busy = false
+            draft = null
+            failure = "无法读取所选文件"
+            return@LaunchedEffect
+        }
+        val fileName = withContext(Dispatchers.IO) { displayNameOf(context, uri) }
+        draft = importService.inspect(payload, fileName)
+        failure = null
+        result = null
+        busy = false
+    }
+
+    /* 草稿或策略变化时重算预览,预览不写入任何数据 */
+    val preview = remember(draft, strategy) {
+        val current = draft
+        if (current == null) null else importService.preview(current, strategy)
     }
 
     Column(
@@ -113,408 +143,294 @@ fun ImportScreen(
             .fillMaxSize()
             .background(colors.surface),
     ) {
-        ImportHeader(onClose = onClose)
+        AppTopBar(title = "导入", onBack = { close() })
+        Text(
+            text = statusTextOf(draft, result, failure, busy),
+            style = LocalAppTypography.current.caption,
+            color = colors.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(
+                start = Spacing.pageHorizontal,
+                end = Spacing.pageHorizontal,
+                bottom = Spacing.sm,
+            ),
+        )
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-            when (val current = stage) {
-                ImportStage.Picking -> ImportPicker(
-                    busy = busy,
-                    onPick = { picker.launch(arrayOf(ANY_MIME_TYPE)) },
+            val currentResult = result
+            val currentDraft = draft
+            when {
+                currentResult != null -> ImportResultBody(result = currentResult)
+                currentDraft != null -> ImportReviewBody(
+                    draft = currentDraft,
+                    preview = preview,
+                    strategy = strategy,
+                    onStrategyChange = { strategy = it },
                 )
-
-                is ImportStage.Reviewing -> ImportReview(
-                    draft = current.draft,
-                    strategy = current.strategy,
-                    preview = remember(current.draft, current.strategy) {
-                        importService.preview(current.draft, current.strategy)
-                    },
-                    busy = busy,
-                    onStrategyChange = { strategy ->
-                        stage = ImportStage.Reviewing(draft = current.draft, strategy = strategy)
-                    },
-                    onApply = { preview ->
-                        busy = true
-                        scope.launch {
-                            val result = importService.apply(preview)
-                            busy = false
-                            if (result.applied) {
-                                stage = ImportStage.Applied(result)
-                                message.show(
-                                    text = result.message.ifBlank { "导入完成" },
-                                    actionLabel = "撤销",
-                                    onAction = { undoImport(importService, scope, message) },
-                                )
-                            } else {
-                                message.show(result.message.ifBlank { "导入未写入" })
-                            }
-                        }
-                    },
-                    onClose = onClose,
-                )
-
-                is ImportStage.Applied -> ImportResultView(
-                    result = current.result,
-                    busy = busy,
-                    onUndo = {
-                        busy = true
-                        scope.launch {
-                            val undone = importService.undo()
-                            busy = false
-                            if (undone) {
-                                stage = ImportStage.Picking
-                                message.show("已撤销导入")
-                            } else {
-                                message.show("撤销不可用")
-                            }
-                        }
-                    },
-                    onClose = onClose,
-                )
-
-                is ImportStage.Failed -> ImportFailure(
-                    message = current.message,
-                    onRetry = { stage = ImportStage.Picking },
-                )
+                failure != null -> EmptyHint(text = failure.orEmpty())
+                else -> EmptyHint(text = "尚未选择文件")
             }
         }
-        AuthorFooter()
-    }
-}
-
-/* 导入页的界面态: 选择文件、预览与结果,失败态用于文件不可读 */
-private sealed interface ImportStage {
-    data object Picking : ImportStage
-    data class Reviewing(val draft: ImportDraft, val strategy: ImportStrategy) : ImportStage
-    data class Applied(val result: ImportResult) : ImportStage
-    data class Failed(val message: String) : ImportStage
-}
-
-/* 顶部标题与关闭出口 */
-@Composable
-private fun ImportHeader(onClose: () -> Unit) {
-    val colors = LocalSemanticColors.current
-    val typography = LocalAppTypography.current
-    Column(modifier = Modifier.fillMaxWidth()) {
+        AppDivider()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.lg, bottom = Spacing.sm),
+                .padding(horizontal = Spacing.pageHorizontal, vertical = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Control.actionGap),
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
-            ) {
-                Text(text = "导入课表", style = typography.title, color = colors.onSurface)
-                Text(
-                    text = "选择文件后先预览,确认后再写入",
-                    style = typography.caption,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            TextButton(onClick = onClose) {
-                Text(text = "关闭", style = typography.label)
-            }
-        }
-        HorizontalDivider(color = colors.outlineVariant)
-    }
-}
-
-/* 三态共用的版式: 内容区在上,动作条贴底,两者之间用细线分隔 */
-@Composable
-private fun StageScaffold(
-    content: @Composable ColumnScope.() -> Unit,
-    actions: @Composable RowScope.() -> Unit,
-) {
-    val colors = LocalSemanticColors.current
-    Column(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            content = content,
-        )
-        HorizontalDivider(color = colors.outlineVariant)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            content = actions,
-        )
-    }
-}
-
-/* 选择文件态,给出支持范围与选择入口 */
-@Composable
-private fun ImportPicker(busy: Boolean, onPick: () -> Unit) {
-    val colors = LocalSemanticColors.current
-    val typography = LocalAppTypography.current
-    StageScaffold(
-        content = { EmptyHint(text = PICK_HINT) },
-        actions = {
-            if (busy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(PROGRESS_SIZE),
-                    strokeWidth = StrokeWidth.accentBar,
-                )
-                Spacer(modifier = Modifier.width(Spacing.sm))
-                Text(
-                    text = "正在读取文件",
-                    style = typography.caption,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            PrimaryButton(
-                label = "选择文件",
-                enabled = !busy,
-                onClick = onPick,
+            ImportActions(
+                busy = busy,
+                draft = draft,
+                preview = preview,
+                result = result,
+                failure = failure,
+                onPick = { picker.launch(arrayOf(ANY_MIME_TYPE)) },
+                onClose = { close() },
+                onApply = { target ->
+                    busy = true
+                    scope.launch {
+                        val applied = importService.apply(target)
+                        busy = false
+                        if (applied.applied) {
+                            result = applied
+                            draft = null
+                            message.show(
+                                text = applied.message.ifBlank { "导入完成" },
+                                actionLabel = "撤销",
+                                onAction = { undoImport(importService, scope, message) },
+                            )
+                        } else {
+                            message.show(applied.message.ifBlank { "导入未写入" })
+                        }
+                    }
+                },
+                onUndo = {
+                    busy = true
+                    scope.launch {
+                        val undone = importService.undo()
+                        busy = false
+                        if (undone) {
+                            result = null
+                            draft = null
+                            pickedUri = null
+                            loadedUri = null
+                            message.show("已撤销导入")
+                        } else {
+                            message.show("撤销不可用")
+                        }
+                    }
+                },
             )
-        },
-    )
+        }
+    }
 }
 
-/* 预览态: 识别结论、计数、问题清单、策略选择与应用出口 */
+/* 底部动作条按当前态给出唯一的主动作 */
 @Composable
-private fun ImportReview(
-    draft: ImportDraft,
-    strategy: ImportStrategy,
-    preview: ImportPreview,
+private fun RowScope.ImportActions(
     busy: Boolean,
-    onStrategyChange: (ImportStrategy) -> Unit,
-    onApply: (ImportPreview) -> Unit,
+    draft: ImportDraft?,
+    preview: ImportPreview?,
+    result: ImportResult?,
+    failure: String?,
+    onPick: () -> Unit,
     onClose: () -> Unit,
+    onApply: (ImportPreview) -> Unit,
+    onUndo: () -> Unit,
 ) {
-    val colors = LocalSemanticColors.current
-    val typography = LocalAppTypography.current
-    val blocked = !preview.applicable
-    val diagnostics = remember(draft, preview) {
-        (draft.diagnostics + preview.diagnostics).distinct()
-    }
+    val currentPreview = preview
+    val blocked = currentPreview != null && !currentPreview.applicable
+    when {
+        result != null -> {
+            AppTextButton(
+                label = "撤销导入",
+                onClick = onUndo,
+                tone = AppTextTone.Danger,
+                enabled = result.applied && !busy,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            AppButton(label = "完成", onClick = onClose)
+        }
 
-    StageScaffold(
-        content = {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(Spacing.lg),
-            ) {
-                item {
-                    SectionCard(title = "识别结论") {
-                        Text(
-                            text = draft.sourceLabel,
-                            style = typography.body,
-                            color = colors.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (blocked) "文件存在阻断问题,不会写入任何数据" else "可继续选择策略后导入",
-                            style = typography.caption,
-                            color = if (blocked) colors.danger else colors.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (!blocked) {
-                    item {
-                        SectionCard(title = "将写入的数量") {
-                            CountTable(counts = preview.counts)
-                        }
-                    }
-                }
-                if (diagnostics.isNotEmpty()) {
-                    item {
-                        SectionCard(title = "问题清单") {
-                            DiagnosticGroups(diagnostics = diagnostics)
-                        }
-                    }
-                }
-                if (!blocked) {
-                    item {
-                        SectionCard(title = "冲突策略") {
-                            ImportStrategy.entries.forEachIndexed { position, option ->
-                                if (position > 0) HorizontalDivider(color = colors.outlineVariant)
-                                StrategyRow(
-                                    strategy = option,
-                                    selected = option == strategy,
-                                    onSelect = { onStrategyChange(option) },
-                                )
-                            }
-                            if (strategy == ImportStrategy.REPLACE) {
-                                Text(
-                                    text = "将删除现有 " + tallyText(preview.counts.removed),
-                                    style = typography.caption,
-                                    color = colors.danger,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        actions = {
-            TextButton(onClick = onClose) {
-                Text(text = "关闭", style = typography.label)
-            }
+        draft != null && currentPreview != null -> {
+            AppTextButton(label = "关闭", onClick = onClose)
             Spacer(modifier = Modifier.weight(1f))
             when {
-                blocked -> Text(
-                    text = "仅可关闭",
-                    style = typography.caption,
-                    color = colors.danger,
-                )
+                blocked -> Unit
 
-                strategy == ImportStrategy.REPLACE -> ConfirmActionButton(
+                currentPreview.strategy == ImportStrategy.REPLACE -> ConfirmActionButton(
                     label = "清空并导入",
                     confirmLabel = "确认清空并导入",
-                    onConfirm = { onApply(preview) },
+                    onConfirm = { onApply(currentPreview) },
                 )
 
-                else -> PrimaryButton(
+                else -> AppButton(
                     label = if (busy) "正在导入" else "导入",
+                    onClick = { onApply(currentPreview) },
                     enabled = !busy,
-                    onClick = { onApply(preview) },
                 )
             }
-        },
-    )
+        }
+
+        draft != null -> {
+            AppTextButton(label = "关闭", onClick = onClose)
+            Spacer(modifier = Modifier.weight(1f))
+            AppButton(label = "导入", onClick = {}, enabled = false, tone = AppButtonTone.Secondary)
+        }
+
+        else -> {
+            if (failure != null) AppTextButton(label = "关闭", onClick = onClose)
+            Spacer(modifier = Modifier.weight(1f))
+            AppButton(
+                label = if (failure != null) "重新选择文件" else "选择文件",
+                onClick = onPick,
+                enabled = !busy,
+            )
+        }
+    }
 }
 
-/* 结果态: 写入数量与撤销出口 */
+/* 预览态主体: 识别结论、计数、问题清单与冲突策略 */
 @Composable
-private fun ImportResultView(
-    result: ImportResult,
-    busy: Boolean,
-    onUndo: () -> Unit,
-    onClose: () -> Unit,
+private fun ImportReviewBody(
+    draft: ImportDraft,
+    preview: ImportPreview?,
+    strategy: ImportStrategy,
+    onStrategyChange: (ImportStrategy) -> Unit,
 ) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    StageScaffold(
-        content = {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(Spacing.lg),
-            ) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                        Text(
-                            text = if (result.applied) "导入完成" else "导入未写入",
-                            style = typography.heading,
-                            color = colors.onSurface,
+    val blocked = preview != null && !preview.applicable
+    val diagnostics = remember(draft, preview) {
+        (draft.diagnostics + preview?.diagnostics.orEmpty()).distinct()
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = Spacing.pageHorizontal, vertical = Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+    ) {
+        item {
+            ImportSection(label = "识别结论") {
+                Text(
+                    text = draft.sourceLabel,
+                    style = typography.body,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (blocked) "存在阻断问题,不会写入任何数据" else "可写入,选择策略后导入",
+                    style = typography.caption,
+                    color = if (blocked) colors.danger else colors.onSurfaceVariant,
+                )
+            }
+        }
+        if (preview != null && !blocked) {
+            item { ImportSection(label = "将写入的数量") { CountTable(counts = preview.counts) } }
+        }
+        if (diagnostics.isNotEmpty()) {
+            item { ImportSection(label = "问题清单") { DiagnosticGroups(diagnostics = diagnostics) } }
+        }
+        if (!blocked) {
+            item {
+                ImportSection(label = "冲突策略") {
+                    ImportStrategy.entries.forEach { option ->
+                        StrategyRow(
+                            strategy = option,
+                            selected = option == strategy,
+                            onSelect = { onStrategyChange(option) },
                         )
+                    }
+                    if (strategy == ImportStrategy.REPLACE && preview != null) {
                         Text(
-                            text = result.message,
-                            style = typography.body,
-                            color = colors.onSurfaceVariant,
+                            text = "将删除现有 " + tallyText(preview.counts.removed),
+                            style = typography.caption,
+                            color = colors.danger,
                         )
                     }
                 }
-                item {
-                    SectionCard(title = "写入数量") {
-                        CountTable(counts = result.counts)
-                    }
-                }
             }
-        },
-        actions = {
-            TextButton(onClick = onUndo, enabled = result.applied && !busy) {
-                Text(text = "撤销导入", style = typography.label, color = colors.danger)
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            PrimaryButton(label = "完成", onClick = onClose)
-        },
-    )
+        }
+    }
 }
 
-/* 读取失败态,只保留重试与关闭 */
+/* 结果态主体: 结论与写入数量 */
 @Composable
-private fun ImportFailure(message: String, onRetry: () -> Unit) {
-    StageScaffold(
-        content = { EmptyHint(text = message) },
-        actions = {
-            Spacer(modifier = Modifier.weight(1f))
-            PrimaryButton(label = "重新选择文件", onClick = onRetry)
-        },
-    )
-}
-
-/* 分区卡片,面板圆角加一条细描边 */
-@Composable
-private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun ImportResultBody(result: ImportResult) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    val shape = RoundedCornerShape(Radii.panel)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = Spacing.pageHorizontal, vertical = Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(
+                    text = if (result.applied) "导入完成" else "导入未写入",
+                    style = typography.heading,
+                    color = colors.onSurface,
+                )
+                Text(
+                    text = result.message,
+                    style = typography.caption,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+        item { ImportSection(label = "写入数量") { CountTable(counts = result.counts) } }
+    }
+}
+
+/* 分区: 小号标签在上,内容紧跟 */
+@Composable
+private fun ImportSection(label: String, content: @Composable ColumnScope.() -> Unit) {
+    val colors = LocalSemanticColors.current
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surfaceVariant)
-            .border(StrokeWidth.hairline, colors.outlineVariant, shape)
-            .padding(Spacing.lg),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Text(text = title, style = typography.heading, color = colors.onSurface)
+        Text(
+            text = label,
+            style = LocalAppTypography.current.caption,
+            color = colors.onSurfaceVariant,
+        )
         content()
     }
 }
 
-/* 主操作按钮,底色取今天强调色 */
-@Composable
-private fun PrimaryButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val colors = LocalSemanticColors.current
-    val typography = LocalAppTypography.current
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(Radii.sm),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = colors.accentToday,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = colors.surfaceVariant,
-            disabledContentColor = colors.onSurfaceVariant,
-        ),
-        contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
-    ) {
-        Text(text = label, style = typography.label)
-    }
-}
-
-/* 计数表: 首列是类别,其余四列为实体数量 */
+/* 计数表: 首列是类别,其余四列为实体数量,数字右对齐并取等宽数字 */
 @Composable
 private fun CountTable(counts: ImportCounts) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = COUNT_LABEL_HEADER,
-                style = typography.micro,
+                style = typography.caption,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.weight(COUNT_LABEL_WEIGHT),
             )
             COUNT_COLUMN_HEADERS.forEach { header ->
                 Text(
                     text = header,
-                    style = typography.micro,
+                    style = typography.caption,
                     color = colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                    textAlign = TextAlign.End,
                     modifier = Modifier.weight(1f),
                 )
             }
         }
-        HorizontalDivider(color = colors.outlineVariant)
+        AppDivider()
         CountTableRow(label = "新增", tally = counts.added)
         CountTableRow(label = "覆盖", tally = counts.overwritten)
         CountTableRow(label = "跳过", tally = counts.skipped)
@@ -546,15 +462,15 @@ private fun CountTableRow(label: String, tally: ImportTally) {
     }
 }
 
-/* 计数单元格,数字居中 */
+/* 计数单元格,数字右对齐 */
 @Composable
 private fun RowScope.CountCell(value: Int) {
     val colors = LocalSemanticColors.current
     Text(
         text = value.toString(),
-        style = LocalAppTypography.current.caption,
+        style = LocalAppTypography.current.numeric,
         color = if (value == 0) colors.onSurfaceVariant else colors.onSurface,
-        textAlign = TextAlign.Center,
+        textAlign = TextAlign.End,
         modifier = Modifier.weight(1f),
     )
 }
@@ -571,24 +487,30 @@ private fun StrategyRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                color = if (selected) colors.todayTint else Color.Transparent,
-                shape = RoundedCornerShape(Radii.xs),
+            .heightIn(min = Control.touchTarget)
+            .background(if (selected) colors.todayTint else Color.Transparent)
+            .selectable(
+                selected = selected,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onSelect,
             )
-            .clickable(onClick = onSelect)
-            .padding(vertical = Spacing.xxs),
+            .padding(vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = onSelect)
+        Box(
+            modifier = Modifier
+                .width(StrokeWidth.accentBar)
+                .height(Control.iconSize)
+                .background(if (selected) colors.accentToday else Color.Transparent),
+        )
+        Spacer(modifier = Modifier.width(Spacing.md))
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
         ) {
-            Text(
-                text = strategyText(strategy),
-                style = typography.body,
-                color = colors.onSurface,
-            )
+            Text(text = strategyText(strategy), style = typography.body, color = colors.onSurface)
             Text(
                 text = strategyDescription(strategy),
                 style = typography.caption,
@@ -680,6 +602,20 @@ private fun strategyDescription(strategy: ImportStrategy): String = when (strate
     ImportStrategy.REPLACE -> "清空现有课表与日程后写入导入内容"
 }
 
+/* 顶部状态行,陈述当前所处阶段 */
+private fun statusTextOf(
+    draft: ImportDraft?,
+    result: ImportResult?,
+    failure: String?,
+    busy: Boolean,
+): String = when {
+    busy -> "正在读取"
+    result != null -> if (result.applied) "已写入" else "未写入"
+    draft != null -> "预览"
+    failure != null -> "读取失败"
+    else -> "选择文件"
+}
+
 /* 撤销动作,供提示条动作与结果态共用 */
 private fun undoImport(
     importService: ImportService,
@@ -704,12 +640,7 @@ private fun displayNameOf(context: Context, uri: Uri): String? =
 /* 文件选择兜底类型,容纳扩展名未知的备份与日历文件 */
 private const val ANY_MIME_TYPE = "*/*"
 
-private const val PICK_HINT = "选择课表文件,格式自动识别"
-
 /* 计数表的表头与列权重,首列承载类别名 */
 private const val COUNT_LABEL_HEADER = "类别"
 private const val COUNT_LABEL_WEIGHT = 1.6f
 private val COUNT_COLUMN_HEADERS = listOf("课表", "课程", "课次", "日程")
-
-/* 进度指示的固定尺寸 */
-private val PROGRESS_SIZE = Spacing.lg

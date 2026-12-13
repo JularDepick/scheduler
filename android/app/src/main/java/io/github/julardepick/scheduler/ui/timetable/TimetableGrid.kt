@@ -20,15 +20,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.julardepick.scheduler.data.model.AppData
+import io.github.julardepick.scheduler.data.model.GridDensity
 import io.github.julardepick.scheduler.data.model.SectionSlot
 import io.github.julardepick.scheduler.data.model.Timetable
 import io.github.julardepick.scheduler.data.model.weekdayNames
@@ -37,18 +45,20 @@ import io.github.julardepick.scheduler.domain.SessionBlock
 import io.github.julardepick.scheduler.domain.TimeFormat
 import io.github.julardepick.scheduler.domain.TimetableQuery
 import io.github.julardepick.scheduler.domain.WeekMath
+import io.github.julardepick.scheduler.ui.components.rememberNow
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.LocalTimetableMetrics
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 import io.github.julardepick.scheduler.ui.theme.TimetableMetrics
+import io.github.julardepick.scheduler.ui.theme.rememberTimetableMetrics
 import java.time.LocalDate
-import java.time.LocalTime
 
 /*
- * 课程表网格: 星期表头纵向固定,节次时间列横向固定,两者与内容区共享同一组滚动状态;
- * 课程块按显示块渲染,重叠组并排等分列宽,今天列与当前节次按语义色标出。
+ * 课程表网格: 表头与节次列固定,内容区共享同一组横向与纵向滚动状态。
+ * 单日列宽取 metrics.dayColumnWidth 与 readableDayColumnWidth 的较大值,
+ * 七列放不下时横向滚动而不是压窄列宽;度量由 rememberTimetableMetrics 按系统字号派生。
  */
 @Composable
 fun TimetableGrid(
@@ -56,27 +66,36 @@ fun TimetableGrid(
     timetable: Timetable,
     week: Int,
     showWeekend: Boolean,
+    density: GridDensity,
     onBlockClick: (SessionBlock) -> Unit,
     modifier: Modifier = Modifier,
+    highlightCourseId: String? = null,
 ) {
-    val metrics = LocalTimetableMetrics.current
+    val metrics = rememberTimetableMetrics(density)
     val dayCount = if (showWeekend) WEEKDAY_COUNT else WORKDAY_COUNT
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val freeWidth = maxWidth - metrics.sectionColumnWidth
-        val fitWidth = if (maxWidth.value.isFinite() && freeWidth > 0.dp) {
-            freeWidth / dayCount
-        } else {
-            metrics.dayColumnWidth
+    CompositionLocalProvider(LocalTimetableMetrics provides metrics) {
+        BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+            val minColumn = maxOf(metrics.dayColumnWidth, metrics.readableDayColumnWidth)
+            val maxColumn = maxOf(minColumn, MAX_DAY_COLUMN_WIDTH)
+            val freeWidth = maxWidth - metrics.sectionColumnWidth
+            val fitWidth = if (freeWidth > 0.dp) freeWidth / dayCount else minColumn
+            val dayWidth = fitWidth.coerceIn(minColumn, maxColumn)
+            /* 大屏上网格会窄于可用宽度, 左右居中避免整块贴在左侧留出大片空白 */
+            val gridWidth = metrics.sectionColumnWidth + dayWidth * dayCount
+            val sideInset = if (maxWidth > gridWidth) (maxWidth - gridWidth) / 2 else 0.dp
+            Box(modifier = Modifier.fillMaxSize().padding(horizontal = sideInset)) {
+                GridBody(
+                    data = data,
+                    timetable = timetable,
+                    week = week,
+                    dayCount = dayCount,
+                    dayWidth = dayWidth,
+                    metrics = metrics,
+                    highlightCourseId = highlightCourseId,
+                    onBlockClick = onBlockClick,
+                )
+            }
         }
-        GridBody(
-            data = data,
-            timetable = timetable,
-            week = week,
-            dayCount = dayCount,
-            dayWidth = fitWidth.coerceAtLeast(metrics.dayColumnWidth),
-            metrics = metrics,
-            onBlockClick = onBlockClick,
-        )
     }
 }
 
@@ -89,6 +108,7 @@ private fun GridBody(
     dayCount: Int,
     dayWidth: Dp,
     metrics: TimetableMetrics,
+    highlightCourseId: String?,
     onBlockClick: (SessionBlock) -> Unit,
 ) {
     val semantic = LocalSemanticColors.current
@@ -97,17 +117,20 @@ private fun GridBody(
     val rowCount = sections.size.coerceAtLeast(1)
     val gridHeight = metrics.sectionHeight * rowCount
     val dayAreaWidth = dayWidth * dayCount
+    val now = rememberNow()
+    val today = now.toLocalDate()
+    val todayWeek = WeekMath.weekOf(today, timetable.startEpochDay)
+    val weekdayOfToday = today.dayOfWeek.value
+    /* 当天不属于所示周次或所在列未显示时,不标今天 */
+    val todayWeekday = if (todayWeek == week && weekdayOfToday <= dayCount) weekdayOfToday else NO_WEEKDAY
+    val nowMinute = now.hour * MINUTES_PER_HOUR + now.minute
+    val currentSection = currentSectionIndex(sections, todayWeekday, nowMinute)
+    val blocks = remember(data, timetable.id, week) {
+        TimetableQuery.weekBlocks(data, timetable.id, week)
+    }
+    val placements = remember(blocks, dayCount) { placementsOf(blocks, dayCount) }
     val horizontalState = rememberScrollState()
     val verticalState = rememberScrollState()
-    val today = WeekMath.today()
-    val todayWeek = WeekMath.weekOf(today, timetable.startEpochDay)
-    /* 当天不属于所示周次或所在列未显示时,不标今天 */
-    val weekdayOfToday = today.dayOfWeek.value
-    val todayWeekday = if (todayWeek == week && weekdayOfToday <= dayCount) weekdayOfToday else NO_WEEKDAY
-    val nowMinute = LocalTime.now().let { it.hour * MINUTES_PER_HOUR + it.minute }
-    val currentSection = currentSectionIndex(sections, todayWeekday, nowMinute)
-    val blocks = TimetableQuery.weekBlocks(data, timetable.id, week)
-    val placements = remember(blocks, dayCount) { placementsOf(blocks, dayCount) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -116,7 +139,7 @@ private fun GridBody(
                     modifier = Modifier.width(metrics.sectionColumnWidth).fillMaxHeight(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text = "节次", style = typography.caption, color = semantic.onSurfaceVariant)
+                    Text(text = SECTION_HEADER, style = typography.caption, color = semantic.onSurfaceVariant)
                 }
                 Box(
                     modifier = Modifier
@@ -186,8 +209,7 @@ private fun GridBody(
                                 width = (dayWidth / placement.columnCount - metrics.blockGap * 2)
                                     .coerceAtLeast(MIN_BLOCK_WIDTH),
                                 height = metrics.sectionHeight * (endRow - startRow + 1) -
-                                    metrics.blockGap * 2,
-                                columnWidth = dayWidth,
+                                    metrics.blockGap,
                                 ended = isEnded(
                                     week = week,
                                     weekday = block.weekday,
@@ -198,34 +220,25 @@ private fun GridBody(
                                 ),
                                 current = coversCurrent(block, currentSection, todayWeekday),
                                 conflicting = placement.columnCount > 1,
+                                highlighted = block.course.id == highlightCourseId,
                                 onClick = { onBlockClick(block) },
                                 modifier = Modifier.offset(
                                     x = dayWidth * (block.weekday - 1) +
                                         dayWidth / placement.columnCount * placement.columnIndex +
                                         metrics.blockGap,
-                                    y = metrics.sectionHeight * startRow + metrics.blockGap,
+                                    y = metrics.sectionHeight * startRow + metrics.blockGap / 2,
                                 ),
                             )
                         }
                     }
                 }
-                if (placements.isEmpty()) {
-                    Text(
-                        text = EMPTY_WEEK_HINT,
-                        style = typography.caption,
-                        color = semantic.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(horizontal = Spacing.lg),
-                    )
-                }
+
             }
         }
     }
 }
 
-/* 表头单日列,今天列用浅层底色并换用强调色 */
+/* 表头单日列,今天列用浅层底色并换用强调色,日期取等宽数字 */
 @Composable
 private fun DayHeader(
     weekday: Int,
@@ -253,14 +266,14 @@ private fun DayHeader(
         )
         Text(
             text = TimeFormat.monthDay(date),
-            style = typography.caption,
+            style = typography.numeric,
             color = semantic.onSurfaceVariant,
             maxLines = 1,
         )
     }
 }
 
-/* 左侧节次列,节号取 label,上下课时间取 micro;当前节次行左侧用强调竖条标出 */
+/* 左侧节次列,节号取 label,上课时间取等宽数字;当前节次行左侧用强调竖条标出 */
 @Composable
 private fun SectionColumn(
     sections: List<SectionSlot>,
@@ -273,7 +286,14 @@ private fun SectionColumn(
     val semantic = LocalSemanticColors.current
     Column(modifier = modifier.verticalScroll(scrollState)) {
         sections.forEach { slot ->
-            Box(modifier = Modifier.fillMaxWidth().height(metrics.sectionHeight)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(metrics.sectionHeight)
+                    .clearAndSetSemantics {
+                        contentDescription = slotDescription(slot)
+                    },
+            ) {
                 Column(
                     modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.xxs),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -291,8 +311,8 @@ private fun SectionColumn(
                     )
                     Text(
                         text = TimeFormat.clock(slot.startMinute),
-                        style = typography.micro,
-                        color = semantic.outline,
+                        style = metrics.timeTextStyle,
+                        color = semantic.onSurfaceVariant,
                         maxLines = 1,
                     )
                 }
@@ -309,6 +329,10 @@ private fun SectionColumn(
         }
     }
 }
+
+/* 节次读屏描述,含起止时刻 */
+private fun slotDescription(slot: SectionSlot): String =
+    "第 " + slot.index + " 节 " + TimeFormat.clockRange(slot.startMinute, slot.endMinute)
 
 /* 网格分隔线,行线与列线均取语义描边色 */
 @Composable
@@ -404,6 +428,7 @@ private fun isEnded(
     return endMinute <= nowMinute
 }
 
+
 /* 一周七列 */
 private const val WEEKDAY_COUNT = 7
 
@@ -418,8 +443,17 @@ private const val NO_SECTION = -1
 
 private const val MINUTES_PER_HOUR = 60
 
+/* 时钟推进间隔 */
+private const val CLOCK_TICK_MILLIS = 30_000L
+
 /* 块宽下限,避免极窄列算出非正值 */
 private val MIN_BLOCK_WIDTH = 1.dp
+
+/* 单日列宽上限,大屏与横屏不再无限拉伸 */
+private val MAX_DAY_COLUMN_WIDTH = 96.dp
+
+/* 节次列表头文案 */
+private const val SECTION_HEADER = "节次"
 
 /* 所示周次没有课次时的提示 */
 private const val EMPTY_WEEK_HINT = "本周暂无课程"

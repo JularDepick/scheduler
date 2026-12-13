@@ -168,7 +168,7 @@ class ImportServiceTest {
         service.apply(service.preview(service.inspect(wakeupSample(), "sample.wakeup_schedule"), ImportStrategy.MERGE))
         assertTrue(service.hasUndo())
 
-        repository.updateSettings { it.copy(showWeekend = false) }
+        repository.updateSettings { it.copy(showWeekend = true) }
         repository.awaitIdle()
 
         assertFalse(service.hasUndo())

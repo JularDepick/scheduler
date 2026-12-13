@@ -6,142 +6,128 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.julardepick.scheduler.data.model.ClockRange
 import io.github.julardepick.scheduler.data.model.CourseColorKey
+import io.github.julardepick.scheduler.data.model.Session
 import io.github.julardepick.scheduler.data.model.WeekParity
 import io.github.julardepick.scheduler.data.model.WeekSet
 import io.github.julardepick.scheduler.data.model.weekdayNames
 import io.github.julardepick.scheduler.domain.TimeFormat
+import io.github.julardepick.scheduler.ui.components.Segment
+import io.github.julardepick.scheduler.ui.components.SegmentedControl
+import io.github.julardepick.scheduler.ui.components.SelectableCell
+import io.github.julardepick.scheduler.ui.components.TextInput
+import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalCourseColors
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
+import kotlinx.serialization.json.Json
 
 /*
- * 课程与课次编辑共用的字段控件: 分组标题、单选胶囊、文本输入、星期与节次、周次、配色键。
- * 控件高度与圆角统一,标签取 caption,输入取 body;色值与字号只取自主题令牌。
+ * 课程与课次编辑共用的字段控件: 分组标题、文本输入、自适应点选网格、
+ * 星期、节次、周次与配色键。可点单元一律 48dp 命中,控件尺寸只取自主题令牌。
  */
 
-/* 表单分组标题 */
+/* 字段分组标题,取 label 档,与输入框标签同源 */
 @Composable
 fun FieldLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = LocalAppTypography.current.caption,
+        style = LocalAppTypography.current.label,
         color = LocalSemanticColors.current.onSurfaceVariant,
         modifier = modifier.padding(top = Spacing.lg, bottom = Spacing.xs),
     )
 }
 
-/* 单行表单输入,单行与多行共用同一套排版 */
+/* 表单文本输入,统一走自绘 TextInput,必填与错误文案由字段自身表达 */
 @Composable
 fun FormTextField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
-    singleLine: Boolean = true,
-    minLines: Int = 1,
+    required: Boolean = false,
+    errorText: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    onFocusChange: (Boolean) -> Unit = {},
 ) {
-    val typography = LocalAppTypography.current
-    val semantic = LocalSemanticColors.current
-    OutlinedTextField(
+    TextInput(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(text = label, style = typography.caption) },
-        singleLine = singleLine,
-        minLines = minLines,
-        textStyle = typography.body,
-        shape = RoundedCornerShape(Radii.panel),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = semantic.onSurface,
-            unfocusedTextColor = semantic.onSurface,
-            focusedContainerColor = Color.Transparent,
-            unfocusedContainerColor = Color.Transparent,
-            cursorColor = semantic.accentToday,
-            focusedBorderColor = semantic.accentToday,
-            unfocusedBorderColor = semantic.outlineVariant,
-            focusedLabelColor = semantic.accentToday,
-            unfocusedLabelColor = semantic.onSurfaceVariant,
-        ),
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = FIELD_MIN_HEIGHT)
-            .padding(top = Spacing.sm),
+        modifier = modifier.fillMaxWidth().padding(top = Spacing.sm),
+        label = label,
+        required = required,
+        errorText = errorText,
+        singleLine = true,
+        keyboardOptions = keyboardOptions,
+        onFocusChange = onFocusChange,
     )
 }
 
-/* 单选胶囊,选中态用强调色填充,未选中态只留描边 */
+/*
+ * 点选网格,列数按可用宽度与 48dp 命中区自适应,列数上限默认 6;
+ * 360dp 屏在 16dp 页面内边距下正好排 6 列,不再出现横向溢出。
+ */
 @Composable
-fun ChoiceChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
+fun SelectableGrid(
+    count: Int,
     modifier: Modifier = Modifier,
+    maxColumns: Int = MAX_GRID_COLUMNS,
+    cell: @Composable (index: Int) -> Unit,
 ) {
-    val semantic = LocalSemanticColors.current
-    val shape = RoundedCornerShape(Radii.panel)
-    Box(
-        modifier = modifier
-            .heightIn(min = CHIP_HEIGHT)
-            .clip(shape)
-            .background(if (selected) semantic.accentToday else Color.Transparent)
-            .border(
-                width = StrokeWidth.hairline,
-                color = if (selected) semantic.accentToday else semantic.outlineVariant,
-                shape = shape,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = Spacing.md),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = LocalAppTypography.current.label,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else semantic.onSurfaceVariant,
-        )
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val columns = ((maxWidth + Control.gridCellGap) / (Control.gridCell + Control.gridCellGap))
+            .toInt()
+            .coerceIn(1, maxColumns)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            (0 until count).chunked(columns).forEach { row ->
+                Row(
+                    modifier = Modifier.padding(top = Control.gridCellGap),
+                    horizontalArrangement = Arrangement.spacedBy(Control.gridCellGap),
+                ) {
+                    row.forEach { index -> cell(index) }
+                }
+            }
+        }
     }
 }
 
-/* 星期选择,1 为周一 */
+/* 星期选择,1 为周一,与周次和节次共用方格点选语言 */
 @Composable
 fun WeekdayField(weekday: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        for (day in 1..WEEK_DAYS) {
-            ChoiceChip(
-                label = weekdayText(day),
-                selected = weekday == day,
-                onClick = { onChange(day) },
-            )
-        }
+    SelectableGrid(count = WEEK_DAYS, modifier = modifier, maxColumns = WEEKDAY_COLUMNS) { index ->
+        val day = index + 1
+        SelectableCell(
+            label = weekdayText(day),
+            selected = weekday == day,
+            onClick = { onChange(day) },
+        )
     }
 }
 
@@ -154,55 +140,25 @@ fun SectionRangeField(
     onChange: (start: Int, end: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val endIndexes = sectionIndexes.filter { it >= startSection }
     Column(modifier = modifier.fillMaxWidth()) {
-        SectionChipRow(
-            label = "起始",
-            indexes = sectionIndexes,
-            selected = startSection,
-            onSelect = { index -> onChange(index, maxOf(endSection, index)) },
-        )
-        SectionChipRow(
-            label = "结束",
-            indexes = sectionIndexes.filter { it >= startSection },
-            selected = endSection,
-            onSelect = { index -> onChange(startSection, index) },
-        )
-    }
-}
-
-/* 单个节次选择行,标签固定在左侧 */
-@Composable
-private fun SectionChipRow(
-    label: String,
-    indexes: List<Int>,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = LocalAppTypography.current.caption,
-            color = LocalSemanticColors.current.onSurfaceVariant,
-            modifier = Modifier.width(SECTION_LABEL_WIDTH),
-        )
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-        ) {
-            indexes.forEach { index ->
-                ChoiceChip(
-                    label = index.toString(),
-                    selected = selected == index,
-                    onClick = { onSelect(index) },
-                )
-            }
+        GroupLabel(text = "起始")
+        SelectableGrid(count = sectionIndexes.size) { index ->
+            val value = sectionIndexes[index]
+            SelectableCell(
+                label = value.toString(),
+                selected = startSection == value,
+                onClick = { onChange(value, maxOf(endSection, value)) },
+            )
+        }
+        GroupLabel(text = "结束")
+        SelectableGrid(count = endIndexes.size) { index ->
+            val value = endIndexes[index]
+            SelectableCell(
+                label = value.toString(),
+                selected = endSection == value,
+                onClick = { onChange(startSection, value) },
+            )
         }
     }
 }
@@ -244,143 +200,141 @@ fun WeekSetField(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StepperField(
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Stepper(
                 label = "起始",
                 value = rangeStart,
-                min = 1,
-                max = rangeEnd,
+                canDecrease = rangeStart > 1,
+                canIncrease = rangeStart < rangeEnd,
                 onChange = { applyRange(it, rangeEnd) },
+                modifier = Modifier.weight(1f),
             )
-            StepperField(
+            Spacer(modifier = Modifier.width(Spacing.sm))
+            Stepper(
                 label = "结束",
                 value = rangeEnd,
-                min = rangeStart,
-                max = limit,
+                canDecrease = rangeEnd > rangeStart,
+                canIncrease = rangeEnd < limit,
                 onChange = { applyRange(rangeStart, it) },
+                modifier = Modifier.weight(1f),
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = Spacing.xs),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-        ) {
-            parityOptions.forEach { option ->
-                ChoiceChip(
-                    label = option.second,
-                    selected = weeks.parity == option.first,
-                    onClick = { applyParity(option.first) },
-                )
-            }
-        }
+        SegmentedControl(
+            options = paritySegments,
+            selected = weeks.parity,
+            onSelect = { applyParity(it) },
+            modifier = Modifier.padding(top = Spacing.sm),
+        )
         Text(
             text = weeks.describe(),
             style = typography.caption,
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(top = Spacing.xs),
         )
-        (1..limit).chunked(WEEK_COLUMNS).forEach { rowWeeks ->
-            Row(
-                modifier = Modifier.padding(top = Spacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                rowWeeks.forEach { week ->
-                    WeekCell(
-                        week = week,
-                        selected = weeks.contains(week),
-                        onClick = { toggleWeek(week) },
-                    )
-                }
-            }
+        SelectableGrid(count = limit) { index ->
+            val week = index + 1
+            SelectableCell(
+                label = week.toString(),
+                selected = weeks.contains(week),
+                onClick = { toggleWeek(week) },
+            )
         }
     }
 }
 
-/* 周次加减控件 */
+/* 加减步进,两端各占 48dp 命中区,数值居中 */
 @Composable
-private fun StepperField(
+private fun Stepper(
     label: String,
     value: Int,
-    min: Int,
-    max: Int,
+    canDecrease: Boolean,
+    canIncrease: Boolean,
     onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val semantic = LocalSemanticColors.current
-    val typography = LocalAppTypography.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { if (value > min) onChange(value - 1) }, enabled = value > min) {
-            Text(text = "-", style = typography.label, color = semantic.onSurfaceVariant)
-        }
+    val colors = LocalSemanticColors.current
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        StepButton(label = MINUS, enabled = canDecrease, onClick = { onChange(value - 1) })
         Text(
             text = "$label $value",
-            style = typography.caption,
-            color = semantic.onSurface,
+            style = LocalAppTypography.current.body,
+            color = colors.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = { if (value < max) onChange(value + 1) }, enabled = value < max) {
-            Text(text = "+", style = typography.label, color = semantic.onSurfaceVariant)
-        }
+        StepButton(label = PLUS, enabled = canIncrease, onClick = { onChange(value + 1) })
     }
 }
 
-/* 单周点选单元 */
+/* 步进按钮,命中区 48dp,禁用时文字降不透明度 */
 @Composable
-private fun WeekCell(week: Int, selected: Boolean, onClick: () -> Unit) {
+private fun StepButton(label: String, enabled: Boolean, onClick: () -> Unit) {
     val colors = LocalSemanticColors.current
     Box(
         modifier = Modifier
-            .size(WEEK_CELL_SIZE)
-            .clip(RoundedCornerShape(Radii.sm))
-            .background(if (selected) colors.accentToday else Color.Transparent)
-            .border(
-                width = StrokeWidth.hairline,
-                color = if (selected) colors.accentToday else colors.outlineVariant,
-                shape = RoundedCornerShape(Radii.sm),
-            )
-            .clickable(onClick = onClick),
+            .size(Control.touchTarget)
+            .clip(RoundedCornerShape(Radii.control))
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = week.toString(),
-            style = LocalAppTypography.current.caption,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else colors.onSurfaceVariant,
+            text = label,
+            style = LocalAppTypography.current.heading,
+            color = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = DISABLED_ALPHA),
         )
     }
 }
 
-/* 配色键选择,圆形色点取课程色三层,选中态以外圈强调色表达 */
+/* 网格内的小组标题 */
+@Composable
+private fun GroupLabel(text: String) {
+    Text(
+        text = text,
+        style = LocalAppTypography.current.caption,
+        color = LocalSemanticColors.current.onSurfaceVariant,
+        modifier = Modifier.padding(top = Spacing.sm, bottom = Spacing.xxs),
+    )
+}
+
+/* 配色键选择,圆形色点视觉 24dp,命中区 48dp,选中态用强调色描边 */
 @Composable
 fun ColorKeyField(colorKey: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val courseColors = LocalCourseColors.current
     val colors = LocalSemanticColors.current
     val selectedKey = CourseColorKey.normalize(colorKey)
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         courseColors.keys.forEach { key ->
             val set = courseColors[key]
             val selected = key == selectedKey
             Box(
-                modifier = Modifier.size(Spacing.xxl).clickable { onChange(key) },
+                modifier = Modifier
+                    .size(Control.touchTarget)
+                    .clip(CircleShape)
+                    .clickable(
+                        role = Role.RadioButton,
+                        onClickLabel = COLOR_LABEL,
+                        onClick = { onChange(key) },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                if (selected) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .border(StrokeWidth.accentBar, colors.accentToday, CircleShape),
-                    )
-                }
                 Box(
                     modifier = Modifier
-                        .size(Spacing.xl)
-                        .clip(CircleShape)
-                        .background(set.container)
-                        .border(StrokeWidth.hairline, set.border, CircleShape),
+                        .size(COLOR_DOT_SIZE)
+                        .background(set.container, CircleShape)
+                        .border(
+                            width = if (selected) StrokeWidth.accentBar else StrokeWidth.hairline,
+                            color = if (selected) colors.accentToday else set.border,
+                            shape = CircleShape,
+                        ),
                 )
             }
         }
@@ -398,25 +352,56 @@ fun weekdayText(weekday: Int): String = weekdayNames[weekday.coerceIn(1, WEEK_DA
 fun timeOverrideText(range: ClockRange?): String =
     range?.let { TimeFormat.clockRange(it.startMinute, it.endMinute) }.orEmpty()
 
+/*
+ * 表单草稿存档: 课次与周次经序列化编成字符串,旋转与进程重建后由 rememberSaveable 恢复,
+ * 避免整页填写的课次列表在重建时丢失。
+ */
+internal object FormDraft {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    val sessionDraftSaver: Saver<Session?, String> = Saver(
+        save = { value -> value?.let { json.encodeToString(Session.serializer(), it) }.orEmpty() },
+        restore = { text -> if (text.isEmpty()) null else json.decodeFromString(Session.serializer(), text) },
+    )
+
+    val sessionListSaver: Saver<SnapshotStateList<Session>, ArrayList<String>> = Saver(
+        save = { list -> ArrayList(list.map { json.encodeToString(Session.serializer(), it) }) },
+        restore = { values ->
+            mutableStateListOf<Session>().apply {
+                addAll(values.map { json.decodeFromString(Session.serializer(), it) })
+            }
+        },
+    )
+
+    val weekSetSaver: Saver<WeekSet, String> = Saver(
+        save = { json.encodeToString(WeekSet.serializer(), it) },
+        restore = { json.decodeFromString(WeekSet.serializer(), it) },
+    )
+}
+
 /* 单双周选项与文案 */
-private val parityOptions: List<Pair<WeekParity, String>> = listOf(
-    WeekParity.ALL to "每周",
-    WeekParity.ODD to "单周",
-    WeekParity.EVEN to "双周",
+private val paritySegments: List<Segment<WeekParity>> = listOf(
+    Segment(WeekParity.ALL, "每周"),
+    Segment(WeekParity.ODD, "单周"),
+    Segment(WeekParity.EVEN, "双周"),
 )
 
+/* 点选网格列数上限,360dp 屏 16dp 内边距下正好六列 */
+private const val MAX_GRID_COLUMNS = 6
+
+/* 星期固定四列,七个方格排成四加三 */
+private const val WEEKDAY_COLUMNS = 4
+
 private const val WEEK_DAYS = 7
-private const val WEEK_COLUMNS = 10
 
-/* 输入控件最小高度 */
-private val FIELD_MIN_HEIGHT = 56.dp
+/* 步进按钮文案 */
+private const val MINUS = "−"
+private const val PLUS = "+"
 
-/* 胶囊与周次单元统一高度 */
-private val CHIP_HEIGHT = 40.dp
+/* 配色点视觉直径 */
+private val COLOR_DOT_SIZE = 24.dp
 
-/* 节次标签列宽 */
-private val SECTION_LABEL_WIDTH = 40.dp
+private const val COLOR_LABEL = "选择配色"
 
-/* 单周点选单元边长 */
-private val WEEK_CELL_SIZE = 32.dp
-
+/* 禁用态不透明度 */
+private const val DISABLED_ALPHA = 0.38f

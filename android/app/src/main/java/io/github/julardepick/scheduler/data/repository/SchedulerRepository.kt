@@ -230,7 +230,11 @@ class SchedulerRepository(
         is LoadResult.Missing -> emptyData()
     }
 
-    private fun emptyData(): AppData = AppData(schemaVersion = AppData.CURRENT_SCHEMA_VERSION)
+    private fun emptyData(): AppData = AppData(
+        schemaVersion = AppData.CURRENT_SCHEMA_VERSION,
+        /* 首次启动按竖屏单屏可容纳的工作日视图展示, 周末可在设置中开启 */
+        settings = UserSettings(showWeekend = false),
+    )
 
     /* 至少保留一张课表并让活动标识有效,避免界面无可编辑对象 */
     private fun withDefaultTimetable(data: AppData): AppData {
