@@ -7,7 +7,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/* 六档字体,信息优先级由 display 到 caption 递减 */
+/* 字体阶梯,信息优先级由 display 到 micro 递减,课程块内只用 label 与 caption */
 @Immutable
 data class AppTypography(
     /* 周次大字与页面主数字 */
@@ -18,53 +18,61 @@ data class AppTypography(
     val heading: TextStyle,
     /* 正文与表单内容 */
     val body: TextStyle,
-    /* 课程块文字、表头与按钮 */
+    /* 课程块主文字、表头与按钮 */
     val label: TextStyle,
-    /* 节次时间、辅助说明与作者页脚 */
+    /* 课程块次信息、辅助说明与作者页脚 */
     val caption: TextStyle,
+    /* 节次列时间与极窄位置的辅助数字 */
+    val micro: TextStyle,
 )
 
-/* 六档默认取值,中文排版不额外增加字距 */
+/* 默认取值,中文排版不额外增加字距;窄列下压行高,保证一节内放得下三行 */
 val DefaultAppTypography: AppTypography = AppTypography(
     display = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 32.sp,
-        lineHeight = 40.sp,
+        fontSize = 28.sp,
+        lineHeight = 36.sp,
     ),
     title = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
     ),
     heading = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
-        fontSize = 18.sp,
-        lineHeight = 26.sp,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
     ),
     body = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
     ),
     label = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
-        lineHeight = 18.sp,
+        lineHeight = 16.sp,
     ),
     caption = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
         fontSize = 11.sp,
-        lineHeight = 15.sp,
+        lineHeight = 14.sp,
+    ),
+    micro = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Normal,
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
     ),
 )
 
-/* Material3 组件排版与六档对齐,组件内部不再自带另一套字号 */
+/* Material3 组件排版与字体阶梯对齐,组件内部不再自带另一套字号 */
 val Typography: Typography = Typography(
     displayLarge = DefaultAppTypography.display,
     titleLarge = DefaultAppTypography.title,
@@ -74,5 +82,5 @@ val Typography: Typography = Typography(
     labelLarge = DefaultAppTypography.label,
     labelMedium = DefaultAppTypography.label,
     bodySmall = DefaultAppTypography.caption,
-    labelSmall = DefaultAppTypography.caption,
+    labelSmall = DefaultAppTypography.micro,
 )

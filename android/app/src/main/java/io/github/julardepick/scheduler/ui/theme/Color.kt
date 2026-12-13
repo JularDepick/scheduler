@@ -5,9 +5,39 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 
+/* 页面底与分组面,亮色近白,深色不用纯黑;层次由描边承担,不用阴影 */
+internal val SurfaceLight = Color(0xFFFBFCFD)
+internal val SurfaceDark = Color(0xFF111317)
+internal val GroupLight = Color(0xFFF1F3F6)
+internal val GroupDark = Color(0xFF1A1D22)
+
+/* 容器层级,由亮到暗或由暗到亮各五档,供组件按层级取面 */
+internal val SurfaceContainerLowestLight = Color(0xFFFFFFFF)
+internal val SurfaceContainerLowLight = Color(0xFFF7F8FA)
+internal val SurfaceContainerLight = Color(0xFFF4F6F8)
+internal val SurfaceContainerHighLight = Color(0xFFEFF2F5)
+internal val SurfaceContainerHighestLight = Color(0xFFEAEEF2)
+internal val SurfaceContainerLowestDark = Color(0xFF0C0E11)
+internal val SurfaceContainerLowDark = Color(0xFF15181C)
+internal val SurfaceContainerDark = Color(0xFF191C21)
+internal val SurfaceContainerHighDark = Color(0xFF1E2228)
+internal val SurfaceContainerHighestDark = Color(0xFF24282F)
+
+/* 主文字与次级文字,次级文字仍守住正文可读下限 */
+internal val OnSurfaceLight = Color(0xFF17191C)
+internal val OnSurfaceDark = Color(0xFFE7E9EC)
+internal val OnSurfaceVariantLight = Color(0xFF565B63)
+internal val OnSurfaceVariantDark = Color(0xFFA3A9B1)
+
+/* 描边分两档: outline 用于块边界,outlineVariant 用于网格线 */
+internal val OutlineLight = Color(0xFF8A9099)
+internal val OutlineDark = Color(0xFF5C626C)
+internal val OutlineVariantLight = Color(0xFFE2E5E9)
+internal val OutlineVariantDark = Color(0xFF2A2E34)
+
 /* 主色种子,深浅各一套;强调色只由主色派生,不反向影响课程色 */
 internal val PrimaryLight = Color(0xFF2E5AAC)
-internal val PrimaryDark = Color(0xFFAEC6FF)
+internal val PrimaryDark = Color(0xFF7FA8FF)
 internal val SecondaryLight = Color(0xFF4F6272)
 internal val SecondaryDark = Color(0xFFB7C9D9)
 internal val TertiaryLight = Color(0xFF7D5260)
@@ -19,11 +49,14 @@ internal val ConflictDark = Color(0xFFFFB74D)
 internal val DangerLight = Color(0xFFB3261E)
 internal val DangerDark = Color(0xFFF2B8B5)
 
-/* 当前节次相对今天在主色上偏移的明度比例 */
-private const val CURRENT_ACCENT_SHIFT = 0.25f
+/* 当前节次相对今天的明度偏移,向黑白极点插值,深浅同一系数 */
+private const val CURRENT_ACCENT_SHIFT = 0.32f
 
 /* 今天列的浅层底色透明度 */
 private const val TODAY_TINT_ALPHA = 0.12f
+
+/* 非本周虚线描边相对 outline 向次级文字混合的比例,保证淡化后仍可辨 */
+private const val OUT_OF_WEEK_DASH_MIX = 0.35f
 
 /* 语义色令牌,只表达界面层级与状态;非本周与已结束不单独取色,以 StateOpacity 表达 */
 @Immutable
@@ -42,6 +75,8 @@ data class SemanticColors(
     val accentConflict: Color,
     /* 破坏性操作与错误 */
     val danger: Color,
+    /* 非本周第二通道的虚线描边色,由 outline 向 onSurfaceVariant 混合 */
+    val outOfWeekOutline: Color,
 ) {
     /* 今天列底色,强调色的浅层 */
     val todayTint: Color
@@ -64,6 +99,7 @@ data class SemanticColors(
             },
             accentConflict = if (darkTheme) ConflictDark else ConflictLight,
             danger = if (darkTheme) DangerDark else DangerLight,
+            outOfWeekOutline = lerp(scheme.outline, scheme.onSurfaceVariant, OUT_OF_WEEK_DASH_MIX),
         )
     }
 }
