@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -27,18 +26,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import io.github.julardepick.scheduler.data.model.ScheduleEvent
 import io.github.julardepick.scheduler.data.repository.SchedulerRepository
 import io.github.julardepick.scheduler.domain.TimeFormat
+import io.github.julardepick.scheduler.domain.TimetableQuery
 import io.github.julardepick.scheduler.domain.WeekMath
 import io.github.julardepick.scheduler.ui.components.AuthorFooter
 import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
 import io.github.julardepick.scheduler.ui.components.EmptyHint
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
+import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
+import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
+import io.github.julardepick.scheduler.ui.theme.Spacing
+import io.github.julardepick.scheduler.ui.theme.StateOpacity
 import java.time.LocalDate
 
 /* 日程主界面,按日期分组展示安排与待办 */
@@ -46,21 +48,31 @@ import java.time.LocalDate
 fun AgendaScreen(repository: SchedulerRepository, modifier: Modifier = Modifier) {
     val data by repository.data.collectAsState()
     val message = LocalAppMessage.current
+    val colors = LocalSemanticColors.current
     val today = WeekMath.today()
     val todayEpochDay = today.toEpochDay()
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
 
+    val timetable = data.timetables.firstOrNull { it.id == data.activeTimetableId }
+        ?: data.timetables.firstOrNull()
+    val courses = remember(data.courses, timetable?.id) {
+        if (timetable == null) emptyList() else TimetableQuery.coursesOf(data, timetable.id)
+    }
     val groups = remember(data.events) {
         data.events
             .sortedWith(compareBy<ScheduleEvent>({ it.epochDay }, { it.startMinute ?: 0 }))
             .groupBy { it.epochDay }
     }
 
-    val courseNames = remember(data.courses) {
-        data.courses.associate { it.id to it.name }
-    }
+    /* 课程名统一由查询层解析,课程被删除后回落为空 */
+    fun courseNameOf(event: ScheduleEvent): String? =
+        event.courseId?.let { id -> TimetableQuery.courseOf(data, id)?.name }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.surface),
+    ) {
         AgendaHeader(
             todayText = TimeFormat.date(today) + " " + TimeFormat.weekDay(today),
             onAdd = { editor = EditorTarget(initial = null, defaultEpochDay = todayEpochDay) },
@@ -71,7 +83,11 @@ fun AgendaScreen(repository: SchedulerRepository, modifier: Modifier = Modifier)
                 .fillMaxWidth(),
         ) {
             if (groups.isEmpty()) {
-                EmptyHint(text = "还没有日程,点击右上角添加")
+                EmptyHint(
+                    text = "还没有日程,可先添加一条",
+                    actionLabel = "添加日程",
+                    onAction = { editor = EditorTarget(initial = null, defaultEpochDay = todayEpochDay) },
+                )
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     groups.forEach { (epochDay, events) ->
@@ -81,14 +97,14 @@ fun AgendaScreen(repository: SchedulerRepository, modifier: Modifier = Modifier)
                         items(items = events, key = { it.id }) { event ->
                             EventRow(
                                 event = event,
-                                courseName = event.courseId?.let { courseNames[it] },
+                                courseName = courseNameOf(event),
                                 onToggleDone = { done -> repository.setEventDone(event.id, done) },
                                 onEdit = {
                                     editor = EditorTarget(initial = event, defaultEpochDay = event.epochDay)
                                 },
                                 onDelete = {
                                     repository.deleteEvent(event.id)
-                                    message.show("已删除")
+                                    message.show("已删除日程")
                                 },
                             )
                         }
@@ -102,21 +118,22 @@ fun AgendaScreen(repository: SchedulerRepository, modifier: Modifier = Modifier)
     val target = editor
     if (target != null) {
         val editing = target.initial
-        val deleteCurrent: () -> Unit = {
-            if (editing != null) {
+        val deleteAction: (() -> Unit)? = if (editing == null) {
+            null
+        } else {
+            {
                 repository.deleteEvent(editing.id)
                 editor = null
-                message.show("已删除")
+                message.show("已删除日程")
             }
         }
-        val deleteAction: (() -> Unit)? = if (editing == null) null else deleteCurrent
         EventEditDialog(
             initial = editing,
             defaultEpochDay = target.defaultEpochDay,
-            courses = data.courses,
+            courses = courses,
             onDismiss = { editor = null },
             onConfirm = { event ->
-                val saved = if (event.id.isEmpty()) event.copy(id = repository.newId()) else event
+                val saved = if (event.id.isEmpty()) event.copy(id = repository.newId(EVENT_ID_PREFIX)) else event
                 repository.upsertEvent(saved)
                 editor = null
                 message.show(if (editing == null) "已添加日程" else "已保存日程")
@@ -135,19 +152,17 @@ private data class EditorTarget(
 /* 顶部工具条,展示标题、当天日期与添加入口 */
 @Composable
 private fun AgendaHeader(todayText: String, onAdd: () -> Unit) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+            .padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.md, bottom = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = "日程", style = MaterialTheme.typography.titleLarge)
-            Text(
-                text = todayText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(text = "日程", style = typography.title, color = colors.onSurface)
+            Text(text = todayText, style = typography.caption, color = colors.onSurfaceVariant)
         }
         IconButton(onClick = onAdd) {
             Icon(imageVector = Icons.Default.Add, contentDescription = "添加日程")
@@ -158,43 +173,28 @@ private fun AgendaHeader(todayText: String, onAdd: () -> Unit) {
 /* 分组头,展示日期与星期,当天使用强调底色 */
 @Composable
 private fun DayHeader(epochDay: Long, isToday: Boolean) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
     val date = LocalDate.ofEpochDay(epochDay)
-    val background = if (isToday) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
-    val contentColor = if (isToday) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val background = if (isToday) colors.todayTint else colors.surfaceVariant
+    val contentColor = colors.onSurface
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp)
+            .padding(top = Spacing.sm)
             .background(background)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = TimeFormat.date(date),
-            style = MaterialTheme.typography.labelLarge,
-            color = contentColor,
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = TimeFormat.weekDay(date),
-            style = MaterialTheme.typography.labelMedium,
-            color = contentColor,
-        )
+        Text(text = TimeFormat.date(date), style = typography.label, color = contentColor)
+        Spacer(modifier = Modifier.width(Spacing.sm))
+        Text(text = TimeFormat.weekDay(date), style = typography.caption, color = contentColor)
         if (isToday) {
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(Spacing.sm))
             Text(
                 text = "今天",
-                style = MaterialTheme.typography.labelMedium,
-                color = contentColor,
-                fontWeight = FontWeight.Bold,
+                style = typography.caption,
+                color = colors.accentToday,
             )
         }
     }
@@ -209,35 +209,34 @@ private fun EventRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
     val secondaryText = buildList {
         add(timeTextOf(event))
         courseName?.takeIf { it.isNotBlank() }?.let { add(it) }
         if (event.note.isNotBlank()) add(event.note)
     }.joinToString(" · ")
-    val titleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (event.done) 0.45f else 1f)
-    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-        alpha = if (event.done) 0.45f else 1f,
-    )
+    val alpha = if (event.done) StateOpacity.ENDED else 1f
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(end = 4.dp),
+            .padding(end = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked = event.done, onCheckedChange = onToggleDone)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = event.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = titleColor,
+                style = typography.body,
+                color = colors.onSurface.copy(alpha = alpha),
                 textDecoration = if (event.done) TextDecoration.LineThrough else TextDecoration.None,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = secondaryText,
-                style = MaterialTheme.typography.bodySmall,
-                color = secondaryColor,
+                style = typography.caption,
+                color = colors.onSurfaceVariant.copy(alpha = alpha),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -254,5 +253,8 @@ private fun timeTextOf(event: ScheduleEvent): String {
     if (event.isAllDay) return "全天"
     val start = event.startMinute ?: return "全天"
     val end = event.endMinute ?: return TimeFormat.clock(start)
-    return TimeFormat.clock(start) + " - " + TimeFormat.clock(end)
+    return TimeFormat.clockRange(start, end)
 }
+
+/* 日程标识前缀 */
+private const val EVENT_ID_PREFIX = "e"

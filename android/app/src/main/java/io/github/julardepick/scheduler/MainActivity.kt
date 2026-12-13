@@ -24,7 +24,11 @@ class MainActivity : ComponentActivity() {
                 darkTheme = darkTheme,
                 dynamicColor = settings.dynamicColor,
             ) {
-                SchedulerApp(repository = container.repository)
+                SchedulerApp(
+                    repository = container.repository,
+                    importService = container.importService,
+                    exportService = container.exportService,
+                )
             }
         }
     }

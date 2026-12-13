@@ -20,7 +20,6 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -45,9 +44,12 @@ import io.github.julardepick.scheduler.data.model.ScheduleEvent
 import io.github.julardepick.scheduler.domain.TimeFormat
 import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
+import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
+import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
+import io.github.julardepick.scheduler.ui.theme.Spacing
 import java.time.LocalDate
 
-/* 新增或编辑单条日程的表单对话框 */
+/* 新增或编辑单条日程的表单对话框,课程选择取当前课表的课程列表 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EventEditDialog(
@@ -58,6 +60,8 @@ fun EventEditDialog(
     courses: List<Course> = emptyList(),
     onDelete: (() -> Unit)? = null,
 ) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
     val message = LocalAppMessage.current
     var title by remember { mutableStateOf(initial?.title.orEmpty()) }
     var epochDay by remember { mutableLongStateOf(initial?.epochDay ?: defaultEpochDay) }
@@ -97,18 +101,23 @@ fun EventEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = if (initial == null) "新增日程" else "编辑日程") },
+        title = {
+            Text(
+                text = if (initial == null) "新增日程" else "编辑日程",
+                style = typography.heading,
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
                     .heightIn(max = MAX_FORM_HEIGHT)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("标题") },
+                    label = { Text(text = "标题") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -124,7 +133,8 @@ fun EventEditDialog(
                 ) {
                     Text(
                         text = "全天",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = typography.body,
+                        color = colors.onSurface,
                         modifier = Modifier.weight(1f),
                     )
                     Switch(checked = allDay, onCheckedChange = { allDay = it })
@@ -144,7 +154,7 @@ fun EventEditDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("备注") },
+                    label = { Text(text = "备注") },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -165,13 +175,13 @@ fun EventEditDialog(
                     )
                 }
                 TextButton(onClick = { submit() }) {
-                    Text("保存")
+                    Text(text = "保存", style = typography.label)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text(text = "取消", style = typography.label)
             }
         },
     )
@@ -188,12 +198,12 @@ fun EventEditDialog(
                         showDatePicker = false
                     },
                 ) {
-                    Text("确定")
+                    Text(text = "确定")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("取消")
+                    Text(text = "取消")
                 }
             },
         ) {
@@ -247,9 +257,10 @@ private fun AgendaTimePickerDialog(
     onConfirm: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val typography = LocalAppTypography.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = title) },
+        title = { Text(text = title, style = typography.heading) },
         text = {
             Box(contentAlignment = Alignment.Center) {
                 content()
@@ -257,12 +268,12 @@ private fun AgendaTimePickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text("确定")
+                Text(text = "确定", style = typography.label)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text(text = "取消", style = typography.label)
             }
         },
     )
@@ -276,21 +287,24 @@ private fun DateSelector(
     onNext: () -> Unit,
     onPick: () -> Unit,
 ) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
     val date = LocalDate.ofEpochDay(epochDay)
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "日期",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = typography.label,
+                color = colors.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 text = TimeFormat.date(date) + " " + TimeFormat.weekDay(date),
-                style = MaterialTheme.typography.bodyMedium,
+                style = typography.body,
+                color = colors.onSurface,
             )
         }
         Row {
@@ -299,17 +313,17 @@ private fun DateSelector(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                     contentDescription = "前一天",
                 )
-                Text("前一天")
+                Text(text = "前一天", style = typography.label)
             }
             TextButton(onClick = onNext) {
-                Text("后一天")
+                Text(text = "后一天", style = typography.label)
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "后一天",
                 )
             }
             TextButton(onClick = onPick) {
-                Text("选择日期")
+                Text(text = "选择日期", style = typography.label)
             }
         }
     }
@@ -318,44 +332,45 @@ private fun DateSelector(
 /* 时间行,点击后弹出时间选择器 */
 @Composable
 private fun TimeField(label: String, minuteOfDay: Int, onClick: () -> Unit) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
+            .padding(vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = typography.body,
+            color = colors.onSurface,
             modifier = Modifier.weight(1f),
         )
         Text(
             text = TimeFormat.clock(minuteOfDay),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
+            style = typography.body,
+            color = colors.accentToday,
         )
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = "修改",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        Spacer(modifier = Modifier.width(Spacing.md))
+        Text(text = "修改", style = typography.label, color = colors.accentToday)
     }
 }
 
-/* 关联课程选择,可留空 */
+/* 关联课程选择,可留空;候选为当前课表的课程 */
 @Composable
 private fun CourseSelector(
     courses: List<Course>,
     selectedId: String?,
     onSelect: (String?) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
         Text(
             text = "关联课程",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = typography.label,
+            color = colors.onSurfaceVariant,
         )
         CourseOption(
             label = "不关联",
@@ -372,8 +387,8 @@ private fun CourseSelector(
         if (courses.isEmpty()) {
             Text(
                 text = "暂无课程可关联",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = typography.caption,
+                color = colors.onSurfaceVariant,
             )
         }
     }
@@ -382,6 +397,8 @@ private fun CourseSelector(
 /* 单个课程选项 */
 @Composable
 private fun CourseOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -391,7 +408,8 @@ private fun CourseOption(label: String, selected: Boolean, onClick: () -> Unit) 
         RadioButton(selected = selected, onClick = onClick)
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = typography.body,
+            color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,14 +23,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import io.github.julardepick.scheduler.data.model.SectionSlot
+import io.github.julardepick.scheduler.domain.TimeFormat
+import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
+import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
+import io.github.julardepick.scheduler.ui.theme.Radii
+import io.github.julardepick.scheduler.ui.theme.Spacing
 
-/* 编辑单节上下课时间的对话框,校验通过后回调分钟数 */
+/* 编辑课表某一节上下课时间的对话框,校验通过后回调当天分钟数 */
 @Composable
 fun SectionTimeEditorDialog(
     slot: SectionSlot,
     onDismiss: () -> Unit,
     onConfirm: (startMinute: Int, endMinute: Int) -> Unit,
 ) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
     var startHour by remember(slot) { mutableStateOf((slot.startMinute / MINUTES_PER_HOUR).toString()) }
     var startMinute by remember(slot) { mutableStateOf((slot.startMinute % MINUTES_PER_HOUR).toString().padStart(2, '0')) }
     var endHour by remember(slot) { mutableStateOf((slot.endMinute / MINUTES_PER_HOUR).toString()) }
@@ -39,17 +46,23 @@ fun SectionTimeEditorDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = MaterialTheme.shapes.large,
-            tonalElevation = 6.dp,
+            shape = RoundedCornerShape(Radii.lg),
+            tonalElevation = Spacing.xs,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(Spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 Text(
-                    text = "编辑第 ${slot.index} 节时间",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "编辑第 " + slot.index + " 节时间",
+                    style = typography.heading,
+                    color = colors.onSurface,
+                )
+                Text(
+                    text = "当前 " + TimeFormat.clockRange(slot.startMinute, slot.endMinute),
+                    style = typography.caption,
+                    color = colors.onSurfaceVariant,
                 )
                 ClockInputRow(
                     label = "开始",
@@ -67,8 +80,8 @@ fun SectionTimeEditorDialog(
                 )
                 Text(
                     text = if (errorText.isEmpty()) "时取 0-23,分取 0-59" else errorText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (errorText.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    style = typography.caption,
+                    color = if (errorText.isEmpty()) colors.onSurfaceVariant else colors.danger,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -76,7 +89,7 @@ fun SectionTimeEditorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("取消")
+                        Text(text = "取消", style = typography.label)
                     }
                     TextButton(
                         onClick = {
@@ -92,7 +105,7 @@ fun SectionTimeEditorDialog(
                             }
                         },
                     ) {
-                        Text("确定")
+                        Text(text = "确定", style = typography.label)
                     }
                 }
             }
@@ -109,31 +122,34 @@ private fun ClockInputRow(
     onHourChange: (String) -> Unit,
     onMinuteChange: (String) -> Unit,
 ) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.width(48.dp),
+            style = typography.body,
+            color = colors.onSurface,
+            modifier = Modifier.width(INPUT_LABEL_WIDTH),
         )
         OutlinedTextField(
             value = hourText,
             onValueChange = onHourChange,
-            label = { Text("时") },
+            label = { Text(text = "时") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.width(88.dp),
+            modifier = Modifier.width(INPUT_FIELD_WIDTH),
         )
         OutlinedTextField(
             value = minuteText,
             onValueChange = onMinuteChange,
-            label = { Text("分") },
+            label = { Text(text = "分") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.width(88.dp),
+            modifier = Modifier.width(INPUT_FIELD_WIDTH),
         )
     }
 }
@@ -145,10 +161,18 @@ private fun sanitizeClockPart(raw: String): String = raw.filter { it.isDigit() }
 private fun parseClock(hourText: String, minuteText: String): Int? {
     val hour = hourText.toIntOrNull() ?: return null
     val minute = minuteText.toIntOrNull() ?: return null
-    if (hour !in 0..23) return null
-    if (minute !in 0..59) return null
+    if (hour !in 0..MAX_HOUR) return null
+    if (minute !in 0..MAX_MINUTE) return null
     return hour * MINUTES_PER_HOUR + minute
 }
 
 /* 每小时的分钟数 */
 private const val MINUTES_PER_HOUR = 60
+
+/* 时分输入的上界 */
+private const val MAX_HOUR = 23
+private const val MAX_MINUTE = 59
+
+/* 输入行标签与输入框宽度 */
+private val INPUT_LABEL_WIDTH = 48.dp
+private val INPUT_FIELD_WIDTH = 84.dp
