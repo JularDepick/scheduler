@@ -181,7 +181,7 @@ private fun ColumnScope.CourseRow(entry: WidgetEntry) {
             modifier = GlanceModifier
                 .fillMaxWidth()
                 .background(palette.container)
-                .cornerRadius(Radii.sm)
+                .cornerRadius(Radii.control)
                 .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
         ) {
             Text(
@@ -260,8 +260,8 @@ private fun rowLimitOf(height: Dp): Int = when {
 }
 
 private val HEADER_TEXT = 12.sp
-private val TITLE_TEXT = 13.sp
-private val BODY_TEXT = 11.sp
+private val TITLE_TEXT = 14.sp
+private val BODY_TEXT = 12.sp
 
 /* 不改变数据来源,只触发重算的系统广播 */
 private val REFRESH_ACTIONS: Set<String> = setOf(

@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import io.github.julardepick.scheduler.data.model.GridDensity
 
 /* 深色配色,页面底与分组面相差约 5 个明度档,靠描边区分层次 */
@@ -136,6 +137,19 @@ val LocalCourseColors = staticCompositionLocalOf { CourseColors.light }
 /* 当前密度派生的网格度量 */
 val LocalTimetableMetrics = staticCompositionLocalOf { TimetableMetrics.of(GridDensity.STANDARD) }
 
+/*
+ * 按当前系统字号派生的网格度量,行高与列宽随字号放大而增长,
+ * 页面取这一份可保证系统字号 1.0 至 2.0 倍时网格文字不裁切。
+ */
+@Composable
+fun rememberTimetableMetrics(density: GridDensity): TimetableMetrics {
+    val typography = LocalAppTypography.current
+    val fontScale = LocalDensity.current.fontScale
+    return remember(density, typography, fontScale) {
+        TimetableMetrics.of(density, typography, fontScale)
+    }
+}
+
 /* 字体阶梯 */
 val LocalAppTypography = staticCompositionLocalOf { DefaultAppTypography }
 
@@ -161,12 +175,15 @@ fun SchedulerTheme(
         else -> LightColorScheme
     }
     val typography = DefaultAppTypography
+    val fontScale = LocalDensity.current.fontScale
     /* 令牌只在装配参数变化时重建,避免整棵子树重复组合 */
     val semanticColors = remember(colorScheme, darkTheme) {
         SemanticColors.of(colorScheme, darkTheme)
     }
     val courseColors = remember(darkTheme) { CourseColors.of(darkTheme) }
-    val metrics = remember(density, typography) { TimetableMetrics.of(density, typography) }
+    val metrics = remember(density, typography, fontScale) {
+        TimetableMetrics.of(density, typography, fontScale)
+    }
 
     CompositionLocalProvider(
         LocalSemanticColors provides semanticColors,

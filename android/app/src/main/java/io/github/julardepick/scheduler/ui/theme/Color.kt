@@ -29,7 +29,7 @@ internal val OnSurfaceDark = Color(0xFFE7E9EC)
 internal val OnSurfaceVariantLight = Color(0xFF565B63)
 internal val OnSurfaceVariantDark = Color(0xFFA3A9B1)
 
-/* 描边分两档: outline 用于块边界,outlineVariant 用于网格线 */
+/* 描边分两档: outline 用于块边界,outlineVariant 用于极浅分隔 */
 internal val OutlineLight = Color(0xFF8A9099)
 internal val OutlineDark = Color(0xFF5C626C)
 internal val OutlineVariantLight = Color(0xFFE2E5E9)
@@ -43,8 +43,8 @@ internal val SecondaryDark = Color(0xFFB7C9D9)
 internal val TertiaryLight = Color(0xFF7D5260)
 internal val TertiaryDark = Color(0xFFE3B7C0)
 
-/* 冲突与危险为独立色,不取主色,保证两者与强调色可区分 */
-internal val ConflictLight = Color(0xFFB26A00)
+/* 冲突与危险为独立色,不取主色;浅色冲突色对分组面保持 4.5:1 以上 */
+internal val ConflictLight = Color(0xFF8A4F00)
 internal val ConflictDark = Color(0xFFFFB74D)
 internal val DangerLight = Color(0xFFB3261E)
 internal val DangerDark = Color(0xFFF2B8B5)
@@ -55,35 +55,79 @@ private const val CURRENT_ACCENT_SHIFT = 0.32f
 /* 今天列的浅层底色透明度 */
 private const val TODAY_TINT_ALPHA = 0.12f
 
+/* 危险色的浅层底色透明度 */
+private const val DANGER_TINT_ALPHA = 0.12f
+
+/* 按下反馈的强调色透明度,替代涟漪 */
+private const val PRESSED_ALPHA = 0.08f
+
+/* 对话框遮罩透明度,深色主题加厚以保证面板边界可辨 */
+private const val SCRIM_ALPHA_LIGHT = 0.32f
+private const val SCRIM_ALPHA_DARK = 0.5f
+
+/* 开关关闭态轨道向次级文字混合的比例 */
+private const val TRACK_OFF_MIX = 0.4f
+
 /* 非本周虚线描边相对 outline 向次级文字混合的比例,保证淡化后仍可辨 */
 private const val OUT_OF_WEEK_DASH_MIX = 0.35f
 
-/* 语义色令牌,只表达界面层级与状态;非本周与已结束不单独取色,以 StateOpacity 表达 */
+/*
+ * 语义色令牌,只表达界面层级与状态。
+ * outline 只用于描边,文字一律取 onSurface 或 onSurfaceVariant。
+ */
 @Immutable
 data class SemanticColors(
     val surface: Color,
     val onSurface: Color,
     val surfaceVariant: Color,
     val onSurfaceVariant: Color,
+    /* 只用于描边,不用于文字 */
     val outline: Color,
     val outlineVariant: Color,
+    /* 面板与卡片的面,与页面底相差一档 */
+    val panel: Color,
     /* 今天与当前周次 */
     val accentToday: Color,
+    /* 强调底上的文字 */
+    val onAccent: Color,
     /* 当前节次,与今天区分明度 */
     val accentCurrent: Color,
     /* 冲突标记 */
     val accentConflict: Color,
     /* 破坏性操作与错误 */
     val danger: Color,
+    val onDanger: Color,
     /* 非本周第二通道的虚线描边色,由 outline 向 onSurfaceVariant 混合 */
     val outOfWeekOutline: Color,
+    /* 按下反馈,替代涟漪 */
+    val pressed: Color,
+    /* 对话框遮罩 */
+    val scrim: Color,
+    /* 文本输入下划线 */
+    val fieldLine: Color,
+    val fieldLineFocused: Color,
+    /* 开关轨道与滑块 */
+    val trackOff: Color,
+    val thumbOn: Color,
+    val thumbOff: Color,
 ) {
     /* 今天列底色,强调色的浅层 */
     val todayTint: Color
         get() = accentToday.copy(alpha = TODAY_TINT_ALPHA)
 
+    /* 危险色的浅层底色,用于破坏性动作的弱化底 */
+    val dangerTint: Color
+        get() = danger.copy(alpha = DANGER_TINT_ALPHA)
+
+    /* 非本周与已结束只淡化底色,文字保持原色 */
+    fun dimContainer(container: Color): Color =
+        lerp(container, surface, StateDim.CONTAINER_MIX)
+
+    /* 虚线描边保留 0.8 不透明度 */
+    fun dimOutline(outline: Color): Color = outline.copy(alpha = StateDim.OUTLINE_ALPHA)
+
     companion object {
-        /* 由 Material 配色派生,强调色只用于今天、当前节次与冲突三处 */
+        /* 由 Material 配色派生,强调色只用于今天、当前节次、冲突与焦点四处 */
         fun of(scheme: ColorScheme, darkTheme: Boolean): SemanticColors = SemanticColors(
             surface = scheme.surface,
             onSurface = scheme.onSurface,
@@ -91,7 +135,9 @@ data class SemanticColors(
             onSurfaceVariant = scheme.onSurfaceVariant,
             outline = scheme.outline,
             outlineVariant = scheme.outlineVariant,
+            panel = scheme.surfaceContainerLow,
             accentToday = scheme.primary,
+            onAccent = scheme.onPrimary,
             accentCurrent = if (darkTheme) {
                 lerp(scheme.primary, Color.White, CURRENT_ACCENT_SHIFT)
             } else {
@@ -99,7 +145,15 @@ data class SemanticColors(
             },
             accentConflict = if (darkTheme) ConflictDark else ConflictLight,
             danger = if (darkTheme) DangerDark else DangerLight,
+            onDanger = scheme.onError,
             outOfWeekOutline = lerp(scheme.outline, scheme.onSurfaceVariant, OUT_OF_WEEK_DASH_MIX),
+            pressed = scheme.primary.copy(alpha = PRESSED_ALPHA),
+            scrim = Color.Black.copy(alpha = if (darkTheme) SCRIM_ALPHA_DARK else SCRIM_ALPHA_LIGHT),
+            fieldLine = scheme.outlineVariant,
+            fieldLineFocused = scheme.primary,
+            trackOff = lerp(scheme.surface, scheme.onSurfaceVariant, TRACK_OFF_MIX),
+            thumbOn = scheme.onPrimary,
+            thumbOff = if (darkTheme) scheme.onSurfaceVariant else Color.White,
         )
     }
 }
