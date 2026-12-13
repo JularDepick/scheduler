@@ -52,7 +52,7 @@ class SchedulerRepository(
 
     private val _loadResult = MutableStateFlow<LoadResult?>(null)
 
-    /* 最近一次加载结论,界面据此提示迁移、回退与拒收 */
+    /* 最近一次加载结论,界面据此提示回退与拒收 */
     val loadResult: StateFlow<LoadResult?> = _loadResult.asStateFlow()
 
     private val _writeError = MutableStateFlow<String?>(null)
@@ -225,10 +225,8 @@ class SchedulerRepository(
 
     private fun dataOf(result: LoadResult): AppData = when (result) {
         is LoadResult.Loaded -> result.data
-        is LoadResult.Migrated -> result.data
         is LoadResult.Recovered -> result.data
         is LoadResult.UnsupportedVersion -> emptyData()
-        is LoadResult.MigrationFailed -> emptyData()
         is LoadResult.Missing -> emptyData()
     }
 

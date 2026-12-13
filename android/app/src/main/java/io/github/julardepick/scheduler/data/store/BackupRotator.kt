@@ -22,15 +22,6 @@ class BackupRotator(
         }.getOrNull()
     }
 
-    /* 直接以文本落备份,供只有内容没有源文件的迁移使用 */
-    fun backupText(text: String, version: Int): File? = runCatching {
-        ensureDir()
-        val target = nextTarget(version)
-        target.writeText(text)
-        prune()
-        target
-    }.getOrNull()
-
     /* 备份副本按时间倒序排列,首项为最近一份 */
     fun list(): List<File> = dir.listFiles()
         ?.filter { it.isFile }

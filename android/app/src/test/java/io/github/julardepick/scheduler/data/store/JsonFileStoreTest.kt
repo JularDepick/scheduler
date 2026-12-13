@@ -1,6 +1,5 @@
 package io.github.julardepick.scheduler.data.store
 
-import io.github.julardepick.scheduler.data.migration.MigrationCodes
 import io.github.julardepick.scheduler.data.model.AppData
 import io.github.julardepick.scheduler.data.model.Course
 import io.github.julardepick.scheduler.data.model.ScheduleEvent
@@ -76,10 +75,6 @@ class JsonFileStoreTest {
             events = listOf(event),
         )
     }
-
-    private fun legacyText(): String = javaClass.getResourceAsStream("/legacy/v0-app-data.json")!!
-        .bufferedReader(Charsets.UTF_8)
-        .use { it.readText() }
 
     @Test
     fun saveWritesAtomically() {
@@ -185,41 +180,6 @@ class JsonFileStoreTest {
             assertEquals(2, (loaded as LoadResult.UnsupportedVersion).version)
             assertEquals(text, layout.mainFile.readText())
             assertTrue(layout.corruptDir.listFiles().isNullOrEmpty())
-        }
-    }
-
-    @Test
-    fun legacyFileIsMigratedOnce() {
-        runBlocking {
-            assertTrue(layout.ensureDirectories())
-            layout.mainFile.writeText(legacyText())
-            val first = store.load()
-            assertTrue(first is LoadResult.Migrated)
-            val migrated = first as LoadResult.Migrated
-            assertEquals(3, migrated.report.courseCount)
-            assertEquals(4, migrated.report.sessionCount)
-            assertTrue(migrated.report.backupFile!!.isFile)
-            assertTrue(layout.mainFile.readText().contains("\"schemaVersion\": 1"))
-
-            val second = store.load()
-            assertTrue(second is LoadResult.Loaded)
-            assertEquals(migrated.data, (second as LoadResult.Loaded).data)
-        }
-    }
-
-    @Test
-    fun migrationFailureKeepsOriginalFile() {
-        runBlocking {
-            assertTrue(layout.ensureDirectories())
-            val legacy = legacyText()
-            layout.mainFile.writeText(legacy)
-            assertTrue(layout.tempFile.mkdir())
-            val loaded = store.load()
-            assertTrue(loaded is LoadResult.MigrationFailed)
-            val failed = loaded as LoadResult.MigrationFailed
-            assertTrue(failed.diagnostics.any { it.code == MigrationCodes.WRITE })
-            assertEquals(legacy, layout.mainFile.readText())
-            assertTrue(failed.backupFile!!.isFile)
         }
     }
 

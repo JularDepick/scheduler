@@ -1,8 +1,5 @@
 package io.github.julardepick.scheduler.data.store
 
-import io.github.julardepick.scheduler.data.migration.LegacyMigration
-import io.github.julardepick.scheduler.data.migration.MigrationOutcome
-import io.github.julardepick.scheduler.data.migration.MigrationReport
 import io.github.julardepick.scheduler.data.model.AppData
 import io.github.julardepick.scheduler.data.model.CourseColorKey
 import io.github.julardepick.scheduler.data.model.Diagnostic
@@ -29,20 +26,14 @@ import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicReference
 
 /*
- * 加载结论。仓库与界面据此区分四种主要情形: 正常、已迁移、损坏已回退备份、版本过高拒绝;
- * 另有迁移失败与缺失两种情形,用于给出回退出口与空数据启动。
+ * 加载结论。仓库与界面据此区分四种情形: 正常、损坏已回退备份、版本过高拒绝与数据缺失;
+ * 后两者分别对应拒收与空数据启动。
  */
 sealed interface LoadResult {
     /* 当前版本直接读取,诊断来自字段级归一 */
     data class Loaded(
         val data: AppData,
         val diagnostics: List<Diagnostic> = emptyList(),
-    ) : LoadResult
-
-    /* 旧单层结构已迁移并落盘 */
-    data class Migrated(
-        val data: AppData,
-        val report: MigrationReport,
     ) : LoadResult
 
     /* 主文件损坏,已回退到备份;主文件不被自动覆盖,留给用户手工修复 */
@@ -55,13 +46,6 @@ sealed interface LoadResult {
 
     /* 版本高于本应用支持的版本,拒绝读取并保留原文件 */
     data class UnsupportedVersion(val version: Int) : LoadResult
-
-    /* 迁移失败,主文件保持原样 */
-    data class MigrationFailed(
-        val message: String,
-        val backupFile: File?,
-        val diagnostics: List<Diagnostic>,
-    ) : LoadResult
 
     /* 无文件或全部不可读,由仓库以空数据启动 */
     data class Missing(
@@ -112,7 +96,7 @@ class AppDataJsonCodec : ContentCodec {
     }
 }
 
-/* 存储诊断码,与迁移、导入的诊断码分开 */
+/* 存储诊断码,与导入的诊断码分开 */
 object StoreCodes {
     const val CORRUPT: String = "store.corrupt"
     const val RECOVERED: String = "store.recovered"
@@ -151,8 +135,6 @@ class JsonFileStore(
     private val pending = AtomicReference<AppData?>(null)
 
     private val backups = BackupRotator(layout.backupDir) { layout.timestamp(clock()) }
-
-    private val migration = LegacyMigration(backups)
 
     /* 最近一次日常备份的日期,用于判定当日首次写入 */
     private var backupDay: Long? = null
@@ -209,23 +191,7 @@ class JsonFileStore(
             val (sanitized, diagnostics) = sanitize(data)
             return LoadResult.Loaded(sanitized, decoded.diagnostics + diagnostics)
         }
-        if (root.containsKey("term")) return migrateLocked(text)
         return corruptFallback("无法识别的内容区结构")
-    }
-
-    private fun migrateLocked(text: String): LoadResult {
-        val outcome = migration.migrate(text, layout.mainFile) { data ->
-            writeLocked(data, backupBefore = false) == SaveResult.Written
-        }
-        return when (outcome) {
-            is MigrationOutcome.Success -> {
-                backupDay = today()
-                LoadResult.Migrated(outcome.data, outcome.report)
-            }
-
-            is MigrationOutcome.Failure ->
-                LoadResult.MigrationFailed(outcome.message, outcome.backupFile, outcome.diagnostics)
-        }
     }
 
     private fun corruptFallback(message: String): LoadResult {
