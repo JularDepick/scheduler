@@ -1,0 +1,5 @@
+{"id":1,"name":"默认","sameLen":true,"courseLen":50}
+[{"node":1,"startTime":"08:00","endTime":"08:45","timeTable":1},{"node":2,"startTime":"08:55","endTime":"09:40","timeTable":1},{"node":3,"startTime":"10:00","endTime":"10:45","timeTable":1}]
+{"id":1,"tableName":"主课表","timeTable":1,"startDate":"2026-09-07","maxWeek":16}
+[{"id":1,"courseName":"数据结构","color":"#ff3f51b5","tableId":1},{"id":2,"courseName":"操作系统","color":"","tableId":1},{"id":3,"courseName":"大学英语","color":"#ff9e9e9e","tableId":2}]
+[{"id":1,"day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0,"tableId":1},{"id":2,"day":2,"startNode":3,"step":1,"startWeek":1,"endWeek":8,"type":0,"tableId":1},{"id":3,"day":4,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0,"tableId":2}]

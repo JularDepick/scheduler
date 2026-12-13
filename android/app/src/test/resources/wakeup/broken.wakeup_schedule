@@ -1,0 +1,4 @@
+{"id":1,"name":"默认","sameLen":true,"courseLen":50}
+[{"node":1,"startTime":"08:00","endTime":"08:45","timeTable":1}]
+{"id":1,"tableName":"坏样例","timeTable":1,"startDate":"2026-09-07","maxWeek":16}
+[{"id":1,"courseName":"数据结构","color":"#ff3f51b5","tableId":1}

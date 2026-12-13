@@ -1,0 +1,5 @@
+{"id":1,"name":"默认","sameLen":true,"courseLen":50}
+[{"node":1,"startTime":"08:00","endTime":"08:45","timeTable":1},{"node":2,"startTime":"08:55","endTime":"09:40","timeTable":1},{"node":3,"startTime":"10:00","endTime":"10:45","timeTable":1},{"node":4,"startTime":"10:55","endTime":"11:40","timeTable":1}]
+{"id":1,"tableName":"2026 秋","nodes":4,"timeTable":1,"startDate":"2026-09-07","maxWeek":16,"sundayFirst":false,"type":0}
+[{"id":1,"courseName":"数据结构","color":"#ff3f51b5","tableId":1},{"id":2,"courseName":"操作系统","color":"#ff8bc34a","tableId":1}]
+[{"id":1,"day":1,"room":"A101","teacher":"王老师","startNode":1,"step":2,"startWeek":1,"endWeek":15,"type":1,"tableId":1},{"id":1,"day":1,"room":"A101","teacher":"王老师","startNode":1,"step":2,"startWeek":2,"endWeek":16,"type":2,"tableId":1},{"id":2,"day":3,"room":"B203","teacher":"李老师","startNode":3,"step":2,"startWeek":1,"endWeek":16,"type":0,"tableId":1},{"id":2,"day":5,"startNode":4,"step":1,"startWeek":1,"endWeek":8,"type":0,"ownTime":true,"startTime":"14:00","endTime":"15:30","tableId":1}]
