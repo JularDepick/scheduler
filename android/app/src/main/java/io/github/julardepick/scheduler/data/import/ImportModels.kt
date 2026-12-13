@@ -3,18 +3,6 @@ package io.github.julardepick.scheduler.data.import
 import io.github.julardepick.scheduler.data.model.AppData
 import io.github.julardepick.scheduler.data.model.Diagnostic
 
-/* 导入来源,识别顺序为私有格式、wakeup 备份、wakeup 日历 */
-enum class ImportSource {
-    /* 本应用私有格式 */
-    PORTABLE,
-    /* WakeUp 备份文件,按行分隔的五段 JSON */
-    WAKEUP_BACKUP,
-    /* WakeUp 导出的日历文件,内容为 VCALENDAR */
-    WAKEUP_ICS,
-    /* 无法识别 */
-    UNKNOWN,
-}
-
 /* 标识冲突时的处理策略 */
 enum class ImportStrategy {
     /* 冲突时重新生成标识并作为新增,内部引用同步重写 */
@@ -56,12 +44,16 @@ data class ImportCounts(
 
 /* 导入草稿: 来源结论与统一格式的数据,是解析后的唯一产物 */
 data class ImportDraft(
-    val source: ImportSource,
+    val sourceId: String,
     val sourceLabel: String,
     val draftData: AppData?,
     val diagnostics: List<Diagnostic>,
-    val blocking: List<Diagnostic>,
+    /* 草稿是否携带界面偏好,整表替换时据此决定是否写入 */
+    val carriesSettings: Boolean = false,
 ) {
+    val blocking: List<Diagnostic>
+        get() = diagnostics.filter { it.isBlocking }
+
     val usable: Boolean
         get() = draftData != null && blocking.isEmpty()
 }

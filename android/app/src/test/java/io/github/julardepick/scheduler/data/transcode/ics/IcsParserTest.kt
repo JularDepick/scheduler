@@ -1,4 +1,4 @@
-package io.github.julardepick.scheduler.data.import.ics
+package io.github.julardepick.scheduler.data.transcode.ics
 
 import io.github.julardepick.scheduler.data.model.Diagnostic
 import io.github.julardepick.scheduler.data.model.WeekParity

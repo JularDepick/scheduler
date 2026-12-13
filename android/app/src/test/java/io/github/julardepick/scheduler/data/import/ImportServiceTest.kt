@@ -1,9 +1,14 @@
 package io.github.julardepick.scheduler.data.import
 
+import io.github.julardepick.scheduler.data.export.ExportService
 import io.github.julardepick.scheduler.data.model.Course
 import io.github.julardepick.scheduler.data.repository.SchedulerRepository
 import io.github.julardepick.scheduler.data.store.JsonFileStore
 import io.github.julardepick.scheduler.data.store.StorageLayout
+import io.github.julardepick.scheduler.data.transcode.CodecRegistry
+import io.github.julardepick.scheduler.data.transcode.ics.IcsCodec
+import io.github.julardepick.scheduler.data.transcode.privateformat.PrivateFormatCodec
+import io.github.julardepick.scheduler.data.transcode.wakeup.WakeupCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -33,7 +38,7 @@ class ImportServiceTest {
         val store = JsonFileStore(StorageLayout(folder.newFolder("files")))
         repository = SchedulerRepository(store, CoroutineScope(Dispatchers.Unconfined))
         repository.load()
-        service = ImportService(repository)
+        service = ImportService(repository, registry())
     }
 
     @Test
@@ -42,7 +47,7 @@ class ImportServiceTest {
         repository.upsertCourse(Course(id = "c-import-1", timetableId = timetableId, name = "旧课程"))
         val draft = service.inspect(wakeupSample(), "sample.wakeup_schedule")
 
-        assertEquals(ImportSource.WAKEUP_BACKUP, draft.source)
+        assertEquals(WakeupCodec.ID, draft.sourceId)
         assertTrue(draft.usable)
         val preview = service.preview(draft, ImportStrategy.MERGE)
         assertTrue(preview.applicable)
@@ -108,6 +113,28 @@ class ImportServiceTest {
     }
 
     @Test
+    fun replaceKeepsSettingsForScheduleOnlyFormat() = runBlocking {
+        repository.updateSettings { it.copy(showWeekend = false) }
+        repository.awaitIdle()
+
+        service.apply(service.preview(service.inspect(wakeupSample(), "sample.wakeup_schedule"), ImportStrategy.REPLACE))
+
+        assertFalse(repository.data.value.settings.showWeekend)
+    }
+
+    @Test
+    fun replaceAppliesSettingsFromBackup() = runBlocking {
+        repository.updateSettings { it.copy(showWeekend = false) }
+        repository.awaitIdle()
+        val draft = service.inspect(bytes(readResource("/portable/sample.scheduler.json")), "sample.scheduler.json")
+
+        assertTrue(draft.carriesSettings)
+        service.apply(service.preview(draft, ImportStrategy.REPLACE))
+
+        assertTrue(repository.data.value.settings.showWeekend)
+    }
+
+    @Test
     fun blockingDraftIsNotApplied() = runBlocking {
         val before = repository.snapshot()
         val draft = service.inspect(wakeupBroken(), "broken.wakeup_schedule")
@@ -152,7 +179,7 @@ class ImportServiceTest {
     fun icsSourceIsIdentifiedAndMapped() = runBlocking {
         val draft = service.inspect(icsSample(), null)
 
-        assertEquals(ImportSource.WAKEUP_ICS, draft.source)
+        assertEquals(IcsCodec.ID, draft.sourceId)
         assertTrue(draft.usable)
         val data = draft.draftData!!
         assertEquals(1, data.timetables.size)
@@ -165,7 +192,7 @@ class ImportServiceTest {
     fun portableSourceIsIdentified() = runBlocking {
         val draft = service.inspect(bytes(readResource("/portable/sample.scheduler.json")), "sample.scheduler.json")
 
-        assertEquals(ImportSource.PORTABLE, draft.source)
+        assertEquals(PrivateFormatCodec.ID, draft.sourceId)
         assertTrue(draft.usable)
         assertTrue(draft.blocking.isEmpty())
     }
@@ -174,10 +201,19 @@ class ImportServiceTest {
     fun unknownSourceIsBlocked() = runBlocking {
         val draft = service.inspect(bytes("hello world"), "note.txt")
 
-        assertEquals(ImportSource.UNKNOWN, draft.source)
+        assertEquals(ImportService.UNKNOWN_SOURCE_ID, draft.sourceId)
+        assertEquals(ImportService.UNKNOWN_SOURCE_LABEL, draft.sourceLabel)
         assertTrue(draft.blocking.isNotEmpty())
         assertNull(draft.draftData)
     }
+
+    private fun registry(): CodecRegistry = CodecRegistry(
+        listOf(
+            PrivateFormatCodec(ExportService()),
+            IcsCodec(),
+            WakeupCodec(),
+        ),
+    )
 
     private fun wakeupSample(): ByteArray = bytes(readResource("/wakeup/sample.wakeup_schedule"))
 

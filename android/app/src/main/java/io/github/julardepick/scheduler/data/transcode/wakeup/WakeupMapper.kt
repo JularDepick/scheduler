@@ -1,4 +1,4 @@
-package io.github.julardepick.scheduler.data.import.wakeup
+package io.github.julardepick.scheduler.data.transcode.wakeup
 
 import io.github.julardepick.scheduler.data.model.AppData
 import io.github.julardepick.scheduler.data.model.ClockRange

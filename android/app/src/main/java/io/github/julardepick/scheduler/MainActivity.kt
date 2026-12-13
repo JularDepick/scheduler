@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
                 SchedulerApp(
                     repository = container.repository,
                     importService = container.importService,
-                    exportService = container.exportService,
+                    codecs = container.codecRegistry,
                 )
             }
         }

@@ -1,19 +1,29 @@
 package io.github.julardepick.scheduler.di
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import io.github.julardepick.scheduler.data.export.ExportService
 import io.github.julardepick.scheduler.data.import.ImportService
 import io.github.julardepick.scheduler.data.repository.SchedulerRepository
 import io.github.julardepick.scheduler.data.store.ContentCodec
 import io.github.julardepick.scheduler.data.store.JsonFileStore
 import io.github.julardepick.scheduler.data.store.StorageLayout
+import io.github.julardepick.scheduler.data.transcode.CodecRegistry
+import io.github.julardepick.scheduler.data.transcode.ics.IcsCodec
+import io.github.julardepick.scheduler.data.transcode.privateformat.PrivateFormatCodec
+import io.github.julardepick.scheduler.data.transcode.wakeup.WakeupCodec
 import io.github.julardepick.scheduler.ui.AppMetadata
+import io.github.julardepick.scheduler.widget.TodayWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-/* 应用级依赖容器,集中装配存储、迁移与仓库 */
+/* 应用级依赖容器,集中装配存储、仓库、转码组件与服务 */
 class AppContainer(
     context: Context,
     /* 内容区编解码,默认使用便携格式,使主文件与导出文件结构一致 */
@@ -35,9 +45,35 @@ class AppContainer(
         platform = "android",
     )
 
-    val importService: ImportService = ImportService(repository)
+    /* 转码组件在此装配,顺序即识别顺序,首个可导入且可导出的组件为默认格式 */
+    val codecRegistry: CodecRegistry = CodecRegistry(
+        listOf(
+            PrivateFormatCodec(exportService),
+            IcsCodec(),
+            WakeupCodec(),
+        ),
+    )
+
+    val importService: ImportService = ImportService(repository, codecRegistry)
+
+    /* 夜间模式与字号变化只对已注册接收器可见,组件据此重取配色 */
+    private val appearanceReceiver: BroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            TodayWidget.refresh(context)
+        }
+    }
 
     init {
         applicationScope.launch { repository.load() }
+        /* 数据落盘后立即刷新组件,不必等待周期更新 */
+        applicationScope.launch {
+            repository.changeCount.drop(1).collect { TodayWidget.refresh(context) }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            appearanceReceiver,
+            IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 }

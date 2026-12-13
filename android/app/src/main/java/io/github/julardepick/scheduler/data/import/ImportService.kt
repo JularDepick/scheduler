@@ -1,25 +1,23 @@
 package io.github.julardepick.scheduler.data.import
 
-import io.github.julardepick.scheduler.data.import.ics.IcsMapper
-import io.github.julardepick.scheduler.data.import.ics.IcsParser
-import io.github.julardepick.scheduler.data.import.wakeup.WakeupMapper
-import io.github.julardepick.scheduler.data.import.wakeup.WakeupParser
 import io.github.julardepick.scheduler.data.model.AppData
 import io.github.julardepick.scheduler.data.model.Diagnostic
 import io.github.julardepick.scheduler.data.model.DiagnosticLevel
-import io.github.julardepick.scheduler.data.portable.PortableCodec
-import io.github.julardepick.scheduler.data.portable.PortableMapper
 import io.github.julardepick.scheduler.data.repository.SchedulerRepository
+import io.github.julardepick.scheduler.data.transcode.CodecRegistry
+import io.github.julardepick.scheduler.data.transcode.CodecText
+import io.github.julardepick.scheduler.data.transcode.ScheduleCodec
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import java.nio.charset.StandardCharsets
-import java.time.LocalDate
 
 /*
- * 导入编排。来源识别后走各自解析通路,统一产出同一份草稿,再经同一套预览与应用;
+ * 导入编排。识别交给注册表,读取交给命中的组件,产物统一为同一份草稿,再经同一套预览与应用;
  * 应用前保存快照供一次撤销,任何后续写操作使快照失效。
  */
-class ImportService(private val repository: SchedulerRepository) {
+class ImportService(
+    private val repository: SchedulerRepository,
+    private val codecs: CodecRegistry,
+) {
 
     private var snapshot: AppData? = null
 
@@ -27,20 +25,17 @@ class ImportService(private val repository: SchedulerRepository) {
 
     /* 识别来源并解析为草稿,不写入任何数据 */
     suspend fun inspect(bytes: ByteArray, fileName: String?): ImportDraft {
-        val decoded = decodeText(bytes)
-        val text = decoded.text
-        if (text == null) return draftOf(ImportSource.UNKNOWN, null, decoded.diagnostics)
-        val base = decoded.diagnostics
-        return when (identify(text, fileName)) {
-            ImportSource.PORTABLE -> inspectPortable(text, base)
-            ImportSource.WAKEUP_BACKUP -> inspectWakeup(text, base)
-            ImportSource.WAKEUP_ICS -> inspectIcs(text, base)
-            ImportSource.UNKNOWN -> draftOf(
-                ImportSource.UNKNOWN,
-                null,
-                base + failure(CODE_FILE, "无法识别文件来源"),
-            )
-        }
+        fileFailure(bytes)?.let { return unknownDraft(listOf(it)) }
+        val codec = codecs.detect(bytes, fileName)
+            ?: return unknownDraft(listOf(failure(ScheduleCodec.FILE_CODE, "无法识别文件来源")))
+        val read = codec.read(bytes, fileName)
+        return ImportDraft(
+            sourceId = read.sourceId,
+            sourceLabel = read.sourceLabel,
+            draftData = read.draft,
+            diagnostics = read.diagnostics,
+            carriesSettings = codec.carriesSettings,
+        )
     }
 
     /* 按策略计算草稿在本机数据上的结果与计数,不写入任何数据 */
@@ -94,51 +89,13 @@ class ImportService(private val repository: SchedulerRepository) {
 
     fun hasUndo(): Boolean = snapshot != null && repository.changeCount.value == snapshotChange
 
-    private fun inspectPortable(text: String, base: List<Diagnostic>): ImportDraft {
-        val result = PortableCodec.decodeDocument(text)
-        val data = if (result.usable) result.content?.let(PortableMapper::toAppData) else null
-        return draftOf(ImportSource.PORTABLE, data, base + result.diagnostics)
-    }
-
-    private fun inspectWakeup(text: String, base: List<Diagnostic>): ImportDraft {
-        val document = WakeupParser.parse(text)
-        val diagnostics = base.toMutableList()
-        val data = if (document.usable) {
-            WakeupMapper.toDraft(document, LocalDate.now(), diagnostics)
-        } else {
-            diagnostics += document.diagnostics
-            null
-        }
-        return draftOf(ImportSource.WAKEUP_BACKUP, data, diagnostics)
-    }
-
-    private fun inspectIcs(text: String, base: List<Diagnostic>): ImportDraft {
-        val document = IcsParser.parse(text)
-        val diagnostics = base.toMutableList()
-        val data = if (document.usable) {
-            IcsMapper.toDraft(document, diagnostics)
-        } else {
-            diagnostics += document.diagnostics
-            null
-        }
-        return draftOf(ImportSource.WAKEUP_ICS, data, diagnostics)
-    }
-
-    private fun identify(text: String, fileName: String?): ImportSource {
-        if (PortableCodec.looksLikeDocument(text)) return ImportSource.PORTABLE
-        val name = fileName?.lowercase().orEmpty()
-        if (name.endsWith(WAKEUP_EXTENSION) || WakeupParser.looksLike(text)) return ImportSource.WAKEUP_BACKUP
-        if (IcsParser.looksLike(text)) return ImportSource.WAKEUP_ICS
-        return ImportSource.UNKNOWN
-    }
-
     private fun plan(draft: ImportDraft, strategy: ImportStrategy): ImportPlan {
         val incoming = draft.draftData ?: return ImportPlan(null, ImportCounts(), draft.blocking)
         val current = repository.snapshot()
         return when (strategy) {
             ImportStrategy.MERGE -> merge(current, incoming)
             ImportStrategy.OVERWRITE -> overwrite(current, incoming)
-            ImportStrategy.REPLACE -> replace(current, incoming, draft.source)
+            ImportStrategy.REPLACE -> replace(current, incoming, draft.carriesSettings)
         }
     }
 
@@ -261,9 +218,9 @@ class ImportService(private val repository: SchedulerRepository) {
         )
     }
 
-    /* 替换: 现有课表、课程、课次与日程整体清空后写入导入内容 */
-    private fun replace(current: AppData, incoming: AppData, source: ImportSource): ImportPlan {
-        val settings = if (source == ImportSource.PORTABLE) incoming.settings else current.settings
+    /* 替换: 现有课表、课程、课次与日程整体清空后写入导入内容;界面偏好按格式是否携带决定 */
+    private fun replace(current: AppData, incoming: AppData, carriesSettings: Boolean): ImportPlan {
+        val settings = if (carriesSettings) incoming.settings else current.settings
         val activeId = incoming.activeTimetableId.ifEmpty { incoming.timetables.firstOrNull()?.id.orEmpty() }
         val data = incoming.copy(
             schemaVersion = AppData.CURRENT_SCHEMA_VERSION,
@@ -306,33 +263,19 @@ class ImportService(private val repository: SchedulerRepository) {
         return reached != null || repository.changeCount.value > previous
     }
 
-    private fun draftOf(
-        source: ImportSource,
-        data: AppData?,
-        diagnostics: List<Diagnostic>,
-    ): ImportDraft = ImportDraft(
-        source = source,
-        sourceLabel = labelOf(source),
-        draftData = data,
+    private fun unknownDraft(diagnostics: List<Diagnostic>): ImportDraft = ImportDraft(
+        sourceId = UNKNOWN_SOURCE_ID,
+        sourceLabel = UNKNOWN_SOURCE_LABEL,
+        draftData = null,
         diagnostics = diagnostics,
-        blocking = diagnostics.filter { it.isBlocking },
     )
 
-    private fun labelOf(source: ImportSource): String = when (source) {
-        ImportSource.PORTABLE -> "Scheduler 私有格式"
-        ImportSource.WAKEUP_BACKUP -> "WakeUp 备份文件"
-        ImportSource.WAKEUP_ICS -> "WakeUp 日历文件"
-        ImportSource.UNKNOWN -> "无法识别的来源"
-    }
-
-    private fun decodeText(bytes: ByteArray): TextResult {
-        if (bytes.isEmpty()) return TextResult(null, listOf(failure(CODE_FILE, "文件为空")))
-        if (bytes.size > MAX_BYTES) {
-            return TextResult(null, listOf(failure(CODE_FILE, "文件超过 " + MAX_BYTES + " 字节上限")))
-        }
-        val text = String(bytes, StandardCharsets.UTF_8).removePrefix("\uFEFF")
-        if (text.isBlank()) return TextResult(null, listOf(failure(CODE_FILE, "文件为空")))
-        return TextResult(text, emptyList())
+    /* 文件级前置校验,与具体格式无关 */
+    private fun fileFailure(bytes: ByteArray): Diagnostic? = when {
+        bytes.isEmpty() -> failure(ScheduleCodec.FILE_CODE, "文件为空")
+        bytes.size > CodecText.MAX_BYTES ->
+            failure(ScheduleCodec.FILE_CODE, "文件超过 " + CodecText.MAX_BYTES + " 字节上限")
+        else -> null
     }
 
     private fun messageOf(counts: ImportCounts): String {
@@ -348,8 +291,6 @@ class ImportService(private val repository: SchedulerRepository) {
     private fun failure(code: String, message: String): Diagnostic =
         Diagnostic(DiagnosticLevel.ERROR, code, message, null)
 
-    private data class TextResult(val text: String?, val diagnostics: List<Diagnostic>)
-
     private class ImportPlan(
         val data: AppData?,
         val counts: ImportCounts,
@@ -357,13 +298,11 @@ class ImportService(private val repository: SchedulerRepository) {
     )
 
     companion object {
-        const val MAX_BYTES: Int = 4 * 1024 * 1024
-
-        const val WAKEUP_EXTENSION: String = ".wakeup_schedule"
-
-        const val CODE_FILE: String = "import.file"
-
         const val CODE_REPLACE: String = "import.replace"
+
+        const val UNKNOWN_SOURCE_ID: String = ""
+
+        const val UNKNOWN_SOURCE_LABEL: String = "无法识别的来源"
 
         const val TIMETABLE_PREFIX: String = "tt"
 
