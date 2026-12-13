@@ -1,0 +1,41 @@
+{
+  "format": "scheduler.schedule",
+  "formatVersion": 1,
+  "generator": {"app":"Scheduler","appVersion":"0.2.0","platform":"android"},
+  "exportedAt": "2026-12-13 20:16:37+08:00",
+  "content": {
+    "schemaVersion": 1,
+    "activeTimetableId": "tt-1",
+    "timetables": [
+      {
+        "id": "tt-1",
+        "name": "2026 秋",
+        "startDate": "2026-09-07",
+        "totalWeeks": 16,
+        "sections": [
+          {"index":1,"start":"08:00","end":"08:45"},
+          {"index":2,"start":"08:55","end":"09:40"},
+          {"index":3,"start":"10:00","end":"10:45"},
+          {"index":4,"start":"10:55","end":"11:40"}
+        ],
+        "courses": [
+          {
+            "id": "c-10",
+            "name": "高等数学",
+            "shortName": "高数",
+            "teacher": "张老师",
+            "colorKey": "blue",
+            "sessions": [
+              {"id":"sn-10","weekday":1,"startSection":1,"endSection":2,"weeks":{"start":1,"end":16,"parity":"ALL"},"location":"A101"},
+              {"id":"sn-11","weekday":3,"startSection":3,"endSection":4,"weeks":{"start":2,"end":16,"parity":"EVEN"},"location":"B203","teacher":"李老师"}
+            ]
+          }
+        ]
+      }
+    ],
+    "events": [
+      {"id":"e-1","title":"交作业","date":"2026-09-10","start":"20:00","end":"21:00","courseId":"c-10"}
+    ],
+    "settings": {"dynamicColor":true,"followSystemDark":true,"showWeekend":true,"density":"STANDARD"}
+  }
+}
