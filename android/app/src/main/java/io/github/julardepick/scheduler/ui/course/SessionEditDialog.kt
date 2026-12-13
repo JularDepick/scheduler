@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,6 +31,7 @@ import io.github.julardepick.scheduler.domain.TimeFormat
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
+import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
 
 /*
@@ -113,6 +117,10 @@ fun SessionEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(Radii.lg),
+        containerColor = colors.surface,
+        titleContentColor = colors.onSurface,
+        textContentColor = colors.onSurfaceVariant,
         title = {
             Text(text = if (isNew) "添加课次" else "编辑课次", style = typography.title)
         },
@@ -155,7 +163,7 @@ fun SessionEditDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = Spacing.md),
+                        .padding(top = Spacing.lg),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -176,6 +184,14 @@ fun SessionEditDialog(
                             }
                             overrideEnabled = enabled
                         },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = colors.accentToday,
+                            checkedBorderColor = colors.accentToday,
+                            uncheckedThumbColor = colors.outline,
+                            uncheckedTrackColor = colors.surfaceVariant,
+                            uncheckedBorderColor = colors.outlineVariant,
+                        ),
                     )
                 }
                 if (overrideEnabled) {
@@ -201,12 +217,12 @@ fun SessionEditDialog(
         },
         confirmButton = {
             TextButton(onClick = { submit() }) {
-                Text(text = "保存")
+                Text(text = "保存", style = typography.label, color = colors.accentToday)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = "取消")
+                Text(text = "取消", style = typography.label, color = colors.onSurfaceVariant)
             }
         },
     )

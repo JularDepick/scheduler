@@ -9,19 +9,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.julardepick.scheduler.data.model.ClockRange
 import io.github.julardepick.scheduler.data.model.CourseColorKey
@@ -38,7 +42,7 @@ import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 
 /*
  * 课程与课次编辑共用的字段控件: 分组标题、单选胶囊、文本输入、星期与节次、周次、配色键。
- * 色值与尺寸只取自主题令牌,控件不携带自身配色。
+ * 控件高度与圆角统一,标签取 caption,输入取 body;色值与字号只取自主题令牌。
  */
 
 /* 表单分组标题 */
@@ -46,9 +50,9 @@ import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 fun FieldLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = LocalAppTypography.current.label,
+        style = LocalAppTypography.current.caption,
         color = LocalSemanticColors.current.onSurfaceVariant,
-        modifier = modifier.padding(top = Spacing.md, bottom = Spacing.xs),
+        modifier = modifier.padding(top = Spacing.lg, bottom = Spacing.xs),
     )
 }
 
@@ -62,20 +66,35 @@ fun FormTextField(
     singleLine: Boolean = true,
     minLines: Int = 1,
 ) {
+    val typography = LocalAppTypography.current
+    val semantic = LocalSemanticColors.current
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(text = label, style = LocalAppTypography.current.caption) },
+        label = { Text(text = label, style = typography.caption) },
         singleLine = singleLine,
         minLines = minLines,
-        textStyle = LocalAppTypography.current.body,
+        textStyle = typography.body,
+        shape = RoundedCornerShape(Radii.panel),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = semantic.onSurface,
+            unfocusedTextColor = semantic.onSurface,
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+            cursorColor = semantic.accentToday,
+            focusedBorderColor = semantic.accentToday,
+            unfocusedBorderColor = semantic.outlineVariant,
+            focusedLabelColor = semantic.accentToday,
+            unfocusedLabelColor = semantic.onSurfaceVariant,
+        ),
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = FIELD_MIN_HEIGHT)
             .padding(top = Spacing.sm),
     )
 }
 
-/* 单选胶囊,选中状态用强调色区分 */
+/* 单选胶囊,选中态用强调色填充,未选中态只留描边 */
 @Composable
 fun ChoiceChip(
     label: String,
@@ -83,25 +102,26 @@ fun ChoiceChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalSemanticColors.current
-    val shape = RoundedCornerShape(Radii.sm)
+    val semantic = LocalSemanticColors.current
+    val shape = RoundedCornerShape(Radii.panel)
     Box(
         modifier = modifier
+            .heightIn(min = CHIP_HEIGHT)
             .clip(shape)
-            .background(if (selected) colors.accentToday else colors.surfaceVariant)
+            .background(if (selected) semantic.accentToday else Color.Transparent)
             .border(
                 width = StrokeWidth.hairline,
-                color = if (selected) colors.accentToday else colors.outlineVariant,
+                color = if (selected) semantic.accentToday else semantic.outlineVariant,
                 shape = shape,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+            .padding(horizontal = Spacing.md),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = LocalAppTypography.current.label,
-            color = if (selected) colors.surface else colors.onSurfaceVariant,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else semantic.onSurfaceVariant,
         )
     }
 }
@@ -286,17 +306,19 @@ private fun StepperField(
     max: Int,
     onChange: (Int) -> Unit,
 ) {
+    val semantic = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = { if (value > min) onChange(value - 1) }, enabled = value > min) {
-            Text(text = "-", style = LocalAppTypography.current.body)
+            Text(text = "-", style = typography.label, color = semantic.onSurfaceVariant)
         }
         Text(
             text = "$label $value",
-            style = LocalAppTypography.current.caption,
-            color = LocalSemanticColors.current.onSurface,
+            style = typography.caption,
+            color = semantic.onSurface,
         )
         TextButton(onClick = { if (value < max) onChange(value + 1) }, enabled = value < max) {
-            Text(text = "+", style = LocalAppTypography.current.body)
+            Text(text = "+", style = typography.label, color = semantic.onSurfaceVariant)
         }
     }
 }
@@ -309,19 +331,24 @@ private fun WeekCell(week: Int, selected: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .size(WEEK_CELL_SIZE)
             .clip(RoundedCornerShape(Radii.sm))
-            .background(if (selected) colors.accentToday else colors.surfaceVariant)
+            .background(if (selected) colors.accentToday else Color.Transparent)
+            .border(
+                width = StrokeWidth.hairline,
+                color = if (selected) colors.accentToday else colors.outlineVariant,
+                shape = RoundedCornerShape(Radii.sm),
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = week.toString(),
             style = LocalAppTypography.current.caption,
-            color = if (selected) colors.surface else colors.onSurfaceVariant,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else colors.onSurfaceVariant,
         )
     }
 }
 
-/* 配色键选择,色值取自课程色三层,选中态以描边加粗表达 */
+/* 配色键选择,圆形色点取课程色三层,选中态以外圈强调色表达 */
 @Composable
 fun ColorKeyField(colorKey: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val courseColors = LocalCourseColors.current
@@ -332,29 +359,28 @@ fun ColorKeyField(colorKey: String, onChange: (String) -> Unit, modifier: Modifi
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         courseColors.keys.forEach { key ->
             val set = courseColors[key]
             val selected = key == selectedKey
-            val shape = RoundedCornerShape(Radii.sm)
             Box(
-                modifier = Modifier
-                    .size(SWATCH_SIZE)
-                    .clip(shape)
-                    .background(set.container)
-                    .border(
-                        width = if (selected) StrokeWidth.accentBar else StrokeWidth.hairline,
-                        color = if (selected) colors.onSurface else set.border,
-                        shape = shape,
-                    )
-                    .clickable { onChange(key) },
+                modifier = Modifier.size(Spacing.xxl).clickable { onChange(key) },
                 contentAlignment = Alignment.Center,
             ) {
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .border(StrokeWidth.accentBar, colors.accentToday, CircleShape),
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .size(SWATCH_DOT_SIZE)
+                        .size(Spacing.xl)
                         .clip(CircleShape)
-                        .background(set.content),
+                        .background(set.container)
+                        .border(StrokeWidth.hairline, set.border, CircleShape),
                 )
             }
         }
@@ -382,8 +408,15 @@ private val parityOptions: List<Pair<WeekParity, String>> = listOf(
 private const val WEEK_DAYS = 7
 private const val WEEK_COLUMNS = 10
 
+/* 输入控件最小高度 */
+private val FIELD_MIN_HEIGHT = 56.dp
+
+/* 胶囊与周次单元统一高度 */
+private val CHIP_HEIGHT = 40.dp
+
+/* 节次标签列宽 */
 private val SECTION_LABEL_WIDTH = 40.dp
-private val WEEK_CELL_SIZE = 28.dp
-private val SWATCH_SIZE = 32.dp
-private val SWATCH_DOT_SIZE = 12.dp
+
+/* 单周点选单元边长 */
+private val WEEK_CELL_SIZE = 32.dp
 

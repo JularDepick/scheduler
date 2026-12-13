@@ -41,7 +41,6 @@ import io.github.julardepick.scheduler.ui.components.EmptyHint
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
-import io.github.julardepick.scheduler.ui.theme.LocalTimetableMetrics
 import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
@@ -156,11 +155,11 @@ private fun CourseEditor(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = onDone) {
-                Text(text = "取消", style = typography.label)
+                Text(text = "取消", style = typography.label, color = colors.onSurfaceVariant)
             }
             Text(
                 text = if (courseId == null) "添加课程" else "编辑课程",
@@ -172,7 +171,7 @@ private fun CourseEditor(
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = { saveCourse() }) {
-                Text(text = "保存", style = typography.label)
+                Text(text = "保存", style = typography.label, color = colors.accentToday)
             }
         }
         Box(
@@ -213,7 +212,7 @@ private fun CourseEditor(
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { sessionDraft = draftSession() }) {
-                    Text(text = "添加课次", style = typography.label)
+                    Text(text = "添加课次", style = typography.label, color = colors.accentToday)
                 }
             }
             orderedSessions.forEach { session ->
@@ -228,7 +227,7 @@ private fun CourseEditor(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Spacing.lg),
+                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (courseId != null) {
@@ -277,8 +276,7 @@ private fun SessionRow(
 ) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    val metrics = LocalTimetableMetrics.current
-    val shape = RoundedCornerShape(metrics.blockCorner)
+    val shape = RoundedCornerShape(Radii.panel)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -304,7 +302,7 @@ private fun SessionRow(
                 )
             }
             TextButton(onClick = onEdit) {
-                Text(text = "编辑", style = typography.label)
+                Text(text = "编辑", style = typography.label, color = colors.onSurfaceVariant)
             }
             TextButton(onClick = onRemove) {
                 Text(text = "删除", style = typography.label, color = colors.danger)
@@ -312,7 +310,7 @@ private fun SessionRow(
         }
         if (session.timeOverride != null || session.teacher.isNotBlank()) {
             Row(
-                modifier = Modifier.padding(top = Spacing.xxs),
+                modifier = Modifier.padding(top = Spacing.xs),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 if (session.timeOverride != null) {

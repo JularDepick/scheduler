@@ -1,7 +1,6 @@
 package io.github.julardepick.scheduler.ui.timetable
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +11,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import io.github.julardepick.scheduler.data.model.Timetable
 import io.github.julardepick.scheduler.data.repository.SchedulerRepository
 import io.github.julardepick.scheduler.domain.SessionBlock
@@ -35,7 +32,7 @@ import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Spacing
 
-/* 课程表页: 课表名与周次切换、固定表头网格、只读详情入口与作者页脚 */
+/* 课程表页: 单行周次条、固定表头网格、只读详情入口与作者页脚 */
 @Composable
 fun TimetableScreen(
     repository: SchedulerRepository,
@@ -60,8 +57,8 @@ fun TimetableScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         TimetableHeader(
-            timetable = timetable,
             week = shownWeek,
+            totalWeeks = timetable.totalWeeks,
             currentWeek = currentWeek,
             onPrevious = { week = (shownWeek - 1).coerceAtLeast(Timetable.MIN_TOTAL_WEEKS) },
             onNext = { week = (shownWeek + 1).coerceAtMost(timetable.totalWeeks) },
@@ -108,45 +105,40 @@ fun TimetableScreen(
     }
 }
 
-/* 顶部区,课表名与新增入口同排,周次切换条在下 */
+/* 顶部单行: 左侧周次切换,右侧回到本周与新增入口 */
 @Composable
 private fun TimetableHeader(
-    timetable: Timetable,
     week: Int,
+    totalWeeks: Int,
     currentWeek: Int,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onCurrent: () -> Unit,
     onAdd: () -> Unit,
 ) {
-    val typography = LocalAppTypography.current
     val semantic = LocalSemanticColors.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = timetable.name,
-                style = typography.heading,
-                color = semantic.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onAdd) {
-                Icon(imageVector = Icons.Default.Add, contentDescription = "添加课程")
-            }
-        }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Spacing.lg, end = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         WeekSelector(
             week = week,
-            totalWeeks = timetable.totalWeeks,
+            totalWeeks = totalWeeks,
             currentWeek = currentWeek,
             onPrevious = onPrevious,
             onNext = onNext,
             onCurrent = onCurrent,
-            modifier = Modifier.padding(horizontal = Spacing.xs),
+            modifier = Modifier.weight(1f),
         )
+        IconButton(onClick = onAdd) {
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = "添加课程",
+                tint = semantic.onSurface,
+            )
+        }
     }
 }
 
@@ -174,19 +166,14 @@ private fun TermNotice(timetable: Timetable, todayWeek: Int) {
 /* 无课程时的空态,保留添加入口 */
 @Composable
 private fun EmptyTimetable(onAdd: () -> Unit, modifier: Modifier = Modifier) {
-    val typography = LocalAppTypography.current
-    val semantic = LocalSemanticColors.current
-    Box(modifier = modifier.fillMaxSize()) {
-        EmptyHint(text = EMPTY_COURSE_HINT)
-        TextButton(
-            onClick = onAdd,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = Spacing.xl),
-        ) {
-            Text(text = "添加课程", style = typography.label, color = semantic.onSurface)
-        }
-    }
+    EmptyHint(
+        text = EMPTY_COURSE_HINT,
+        modifier = modifier,
+        actionLabel = "添加课程",
+        onAction = onAdd,
+    )
 }
 
 private const val FIRST_WEEK = 1
 
-private const val EMPTY_COURSE_HINT = "还没有课程,点右上角加号或下方按钮添加"
+private const val EMPTY_COURSE_HINT = "还没有课程,点击下方按钮添加"

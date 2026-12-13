@@ -25,7 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.julardepick.scheduler.data.model.AppData
@@ -48,7 +48,7 @@ import java.time.LocalTime
 
 /*
  * 课程表网格: 星期表头纵向固定,节次时间列横向固定,两者与内容区共享同一组滚动状态;
- * 课程块按显示块渲染,重叠组并排等分列宽,今天列与当前节次行按语义色标出。
+ * 课程块按显示块渲染,重叠组并排等分列宽,今天列与当前节次按语义色标出。
  */
 @Composable
 fun TimetableGrid(
@@ -196,6 +196,7 @@ private fun GridBody(
                                     todayWeekday = weekdayOfToday,
                                     nowMinute = nowMinute,
                                 ),
+                                current = coversCurrent(block, currentSection, todayWeekday),
                                 conflicting = placement.columnCount > 1,
                                 onClick = { onBlockClick(block) },
                                 modifier = Modifier.offset(
@@ -211,9 +212,12 @@ private fun GridBody(
                 if (placements.isEmpty()) {
                     Text(
                         text = EMPTY_WEEK_HINT,
-                        style = typography.body,
+                        style = typography.caption,
                         color = semantic.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.Center),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = Spacing.lg),
                     )
                 }
             }
@@ -221,7 +225,7 @@ private fun GridBody(
     }
 }
 
-/* 表头单日列,今天列用浅层底色并加重文字 */
+/* 表头单日列,今天列用浅层底色并换用强调色 */
 @Composable
 private fun DayHeader(
     weekday: Int,
@@ -244,18 +248,19 @@ private fun DayHeader(
         Text(
             text = weekdayNames[weekday - 1],
             style = typography.label,
-            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
             color = if (isToday) semantic.accentToday else semantic.onSurface,
+            maxLines = 1,
         )
         Text(
             text = TimeFormat.monthDay(date),
             style = typography.caption,
             color = semantic.onSurfaceVariant,
+            maxLines = 1,
         )
     }
 }
 
-/* 左侧节次列,当前节次行左侧用强调竖条标出 */
+/* 左侧节次列,节号取 label,上下课时间取 micro;当前节次行左侧用强调竖条标出 */
 @Composable
 private fun SectionColumn(
     sections: List<SectionSlot>,
@@ -282,18 +287,20 @@ private fun SectionColumn(
                         } else {
                             semantic.onSurfaceVariant
                         },
+                        maxLines = 1,
                     )
                     Text(
                         text = TimeFormat.clock(slot.startMinute),
-                        style = typography.caption,
+                        style = typography.micro,
                         color = semantic.outline,
+                        maxLines = 1,
                     )
                 }
                 if (slot.index == currentSection) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .width(StrokeWidth.accentBar)
+                            .width(metrics.currentBarWidth)
                             .fillMaxHeight()
                             .background(semantic.accentCurrent),
                     )
@@ -366,6 +373,13 @@ private fun currentSectionIndex(sections: List<SectionSlot>, todayWeekday: Int, 
     if (todayWeekday == NO_WEEKDAY) return NO_SECTION
     return sections.firstOrNull { nowMinute >= it.startMinute && nowMinute < it.endMinute }?.index ?: NO_SECTION
 }
+
+/* 显示块是否覆盖当前节次 */
+private fun coversCurrent(block: SessionBlock, currentSection: Int, todayWeekday: Int): Boolean =
+    currentSection != NO_SECTION &&
+        todayWeekday != NO_WEEKDAY &&
+        block.weekday == todayWeekday &&
+        currentSection in block.startSection..block.endSection
 
 /* 取块内末条课次的结束分钟,供已结束判定 */
 private fun endMinuteOf(timetable: Timetable, block: SessionBlock): Int {

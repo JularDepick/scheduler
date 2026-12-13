@@ -1,22 +1,30 @@
 package io.github.julardepick.scheduler.ui.agenda
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -39,6 +47,7 @@ import io.github.julardepick.scheduler.ui.components.EmptyHint
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
+import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StateOpacity
 import java.time.LocalDate
@@ -90,9 +99,15 @@ fun AgendaScreen(repository: SchedulerRepository, modifier: Modifier = Modifier)
                 )
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    groups.forEach { (epochDay, events) ->
+                    groups.entries.forEachIndexed { index, entry ->
+                        val epochDay = entry.key
+                        val events = entry.value
                         item(key = "day-" + epochDay) {
-                            DayHeader(epochDay = epochDay, isToday = epochDay == todayEpochDay)
+                            DayHeader(
+                                epochDay = epochDay,
+                                isToday = epochDay == todayEpochDay,
+                                showDivider = index > 0,
+                            )
                         }
                         items(items = events, key = { it.id }) { event ->
                             EventRow(
@@ -149,7 +164,7 @@ private data class EditorTarget(
     val defaultEpochDay: Long,
 )
 
-/* 顶部工具条,展示标题、当天日期与添加入口 */
+/* 顶部工具条,标题与当天日期在左,圆形主色按钮在右 */
 @Composable
 private fun AgendaHeader(todayText: String, onAdd: () -> Unit) {
     val colors = LocalSemanticColors.current
@@ -157,45 +172,68 @@ private fun AgendaHeader(todayText: String, onAdd: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.md, bottom = Spacing.sm),
+            .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+        ) {
             Text(text = "日程", style = typography.title, color = colors.onSurface)
             Text(text = todayText, style = typography.caption, color = colors.onSurfaceVariant)
         }
-        IconButton(onClick = onAdd) {
+        FilledIconButton(
+            onClick = onAdd,
+            shape = CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = colors.accentToday,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
             Icon(imageVector = Icons.Default.Add, contentDescription = "添加日程")
         }
     }
 }
 
-/* 分组头,展示日期与星期,当天使用强调底色 */
+/* 日期分组头,日期、星期与今天标签压缩在一行 */
 @Composable
-private fun DayHeader(epochDay: Long, isToday: Boolean) {
+private fun DayHeader(epochDay: Long, isToday: Boolean, showDivider: Boolean) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     val date = LocalDate.ofEpochDay(epochDay)
-    val background = if (isToday) colors.todayTint else colors.surfaceVariant
-    val contentColor = colors.onSurface
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = Spacing.sm)
-            .background(background)
-            .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text = TimeFormat.date(date), style = typography.label, color = contentColor)
-        Spacer(modifier = Modifier.width(Spacing.sm))
-        Text(text = TimeFormat.weekDay(date), style = typography.caption, color = contentColor)
-        if (isToday) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (showDivider) {
+            HorizontalDivider(
+                color = colors.outlineVariant,
+                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            )
+        } else {
+            Spacer(modifier = Modifier.height(Spacing.sm))
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = TimeFormat.date(date), style = typography.label, color = colors.onSurface)
             Spacer(modifier = Modifier.width(Spacing.sm))
             Text(
-                text = "今天",
+                text = TimeFormat.weekDay(date),
                 style = typography.caption,
-                color = colors.accentToday,
+                color = colors.onSurfaceVariant,
             )
+            if (isToday) {
+                Spacer(modifier = Modifier.width(Spacing.sm))
+                Text(
+                    text = "今天",
+                    style = typography.micro,
+                    color = colors.accentToday,
+                    modifier = Modifier
+                        .background(colors.todayTint, RoundedCornerShape(Radii.xs))
+                        .padding(horizontal = Spacing.xs, vertical = Spacing.xxs),
+                )
+            }
         }
     }
 }
@@ -220,11 +258,16 @@ private fun EventRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(end = Spacing.xs),
+            .padding(start = Spacing.xs, end = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked = event.done, onCheckedChange = onToggleDone)
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+        ) {
             Text(
                 text = event.title,
                 style = typography.body,

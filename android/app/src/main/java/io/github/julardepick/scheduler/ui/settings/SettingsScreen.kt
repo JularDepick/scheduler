@@ -1,30 +1,39 @@
 package io.github.julardepick.scheduler.ui.settings
 
+import android.app.Activity
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,13 +51,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import io.github.julardepick.scheduler.data.export.ExportDocument
-import io.github.julardepick.scheduler.data.export.ExportService
 import io.github.julardepick.scheduler.data.import.ImportService
 import io.github.julardepick.scheduler.data.model.Diagnostic
 import io.github.julardepick.scheduler.data.model.GridDensity
@@ -57,6 +63,9 @@ import io.github.julardepick.scheduler.data.model.Timetable
 import io.github.julardepick.scheduler.data.model.UserSettings
 import io.github.julardepick.scheduler.data.repository.SchedulerRepository
 import io.github.julardepick.scheduler.data.store.LoadResult
+import io.github.julardepick.scheduler.data.transcode.CodecRegistry
+import io.github.julardepick.scheduler.data.transcode.CodecWrite
+import io.github.julardepick.scheduler.data.transcode.ScheduleCodec
 import io.github.julardepick.scheduler.domain.TimeFormat
 import io.github.julardepick.scheduler.domain.WeekMath
 import io.github.julardepick.scheduler.ui.AppMetadata
@@ -66,15 +75,17 @@ import io.github.julardepick.scheduler.ui.components.LocalAppMessage
 import io.github.julardepick.scheduler.ui.importing.DiagnosticGroups
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
+import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
+import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.OffsetDateTime
 
 /* 加载结论的级别,决定提示的强调色 */
 enum class LoadNoticeLevel {
-    INFO,
     WARNING,
     ERROR,
 }
@@ -92,21 +103,6 @@ data class LoadNotice(
 fun loadNoticeOf(result: LoadResult?): LoadNotice? = when (result) {
     null -> null
     is LoadResult.Loaded -> null
-    is LoadResult.Migrated -> LoadNotice(
-        level = LoadNoticeLevel.INFO,
-        title = "旧数据已迁移",
-        detail = "已把旧版本数据整理为课程与课次,主文件按当前版本保存。",
-        facts = buildList {
-            add("课表 " + result.report.timetableCount + " 张")
-            add("课程 " + result.report.courseCount + " 门")
-            add("课次 " + result.report.sessionCount + " 条")
-            add("日程 " + result.report.eventCount + " 条")
-            val backup = result.report.backupFile
-            if (backup != null) add("迁移前备份: " + backup.absolutePath)
-        },
-        diagnostics = result.report.diagnostics,
-    )
-
     is LoadResult.Recovered -> LoadNotice(
         level = LoadNoticeLevel.WARNING,
         title = "主文件损坏,已回退备份",
@@ -124,14 +120,6 @@ fun loadNoticeOf(result: LoadResult?): LoadNotice? = when (result) {
         title = "数据来自更新版本",
         detail = "文件版本为 " + result.version + ",高于本应用支持的版本,已拒绝读取,原文件保留。",
         facts = listOf("安装更新版本后可直接读取,或在设置页清空数据后重新开始"),
-    )
-
-    is LoadResult.MigrationFailed -> LoadNotice(
-        level = LoadNoticeLevel.ERROR,
-        title = "旧数据迁移失败",
-        detail = result.message.ifBlank { "迁移未完成,主文件保持原样。" },
-        facts = listOfNotNull(result.backupFile?.let { "迁移前备份: " + it.absolutePath }),
-        diagnostics = result.diagnostics,
     )
 
     is LoadResult.Missing -> if (result.corruptFile == null && result.diagnostics.isEmpty()) {
@@ -152,7 +140,7 @@ fun loadNoticeOf(result: LoadResult?): LoadNotice? = when (result) {
 fun SettingsScreen(
     repository: SchedulerRepository,
     importService: ImportService,
-    exportService: ExportService,
+    codecs: CodecRegistry,
     onImport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -169,125 +157,162 @@ fun SettingsScreen(
     val canUndo = remember(changeCount) { importService.hasUndo() }
     var editingSlot by remember { mutableStateOf<SectionSlot?>(null) }
     var showStartDatePicker by remember { mutableStateOf(false) }
-    var pendingExport by remember { mutableStateOf<ExportDocument?>(null) }
+    var choosingFormat by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<CodecWrite?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(ExportService.MIME_TYPE),
-    ) { uri ->
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
         val document = pendingExport
         pendingExport = null
-        if (uri != null && document != null) {
-            scope.launch {
-                val written = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openOutputStream(uri)?.use { stream ->
-                            stream.write(document.text.toByteArray(Charsets.UTF_8))
-                        } ?: throw IllegalStateException("目标文件不可写")
-                    }
-                }
-                message.show(if (written.isSuccess) "已导出 " + document.fileName else "导出失败")
-            }
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null || document == null) {
+            return@rememberLauncherForActivityResult
         }
+        scope.launch {
+            val written = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        stream.write(document.text.toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("目标文件不可写")
+                }
+            }
+            message.show(if (written.isSuccess) "已导出 " + document.fileName else "导出失败")
+        }
+    }
+
+    /* 文件名与 MIME 由所选组件给出,再交给系统文件选择器 */
+    fun startExport(codec: ScheduleCodec) {
+        val document = codec.write(
+            repository.snapshot(),
+            data.activeTimetableId.ifEmpty { null },
+            OffsetDateTime.now(),
+        )
+        pendingExport = document
+        exportLauncher.launch(
+            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = document.mimeType
+                putExtra(Intent.EXTRA_TITLE, document.fileName)
+            },
+        )
     }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surface),
-        contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xl),
     ) {
-        item { SectionTitle(text = "学期") }
         item {
-            if (timetable == null) {
-                HintCard(text = "暂无课表,数据尚未就绪")
-            } else {
-                TermSection(
-                    timetable = timetable,
-                    onNameChange = { name -> repository.updateTimetable { it.copy(name = name) } },
-                    onWeeksChange = { weeks -> repository.updateTimetable { it.copy(totalWeeks = weeks) } },
-                    onPickStartDate = { showStartDatePicker = true },
+            PageHeader(
+                title = "设置",
+                description = "学期、节次时间、外观与数据",
+            )
+        }
+        item {
+            SectionBlock(title = "学期", description = "课表名、开学日期与总周数") {
+                if (timetable == null) {
+                    HintRow(text = "暂无课表,数据尚未就绪")
+                } else {
+                    TermSection(
+                        timetable = timetable,
+                        onNameChange = { name -> repository.updateTimetable { it.copy(name = name) } },
+                        onWeeksChange = { weeks -> repository.updateTimetable { it.copy(totalWeeks = weeks) } },
+                        onPickStartDate = { showStartDatePicker = true },
+                    )
+                }
+            }
+        }
+        item {
+            SectionBlock(title = "节次时间", description = "逐节调整上下课时间") {
+                SectionTimeSection(
+                    sections = timetable?.sections.orEmpty(),
+                    onEdit = { slot -> editingSlot = slot },
+                    onAdd = {
+                        val current = timetable?.sections.orEmpty()
+                        val lastEnd = current.lastOrNull()?.endMinute ?: DEFAULT_FIRST_START_MINUTE
+                        val start = (lastEnd + SECTION_BREAK_MINUTES).coerceAtMost(LATEST_START_MINUTE)
+                        val end = (start + SECTION_DURATION_MINUTES).coerceAtMost(DAY_END_MINUTE)
+                        if (end <= start) {
+                            message.show("节次已排满一天")
+                        } else {
+                            val slot = SectionSlot(
+                                index = current.size + 1,
+                                startMinute = start,
+                                endMinute = end,
+                            )
+                            repository.updateTimetable { it.copy(sections = it.sections + slot) }
+                            message.show("已添加第 " + slot.index + " 节")
+                        }
+                    },
+                    onDeleteLast = {
+                        val current = timetable?.sections.orEmpty()
+                        when {
+                            current.isEmpty() -> message.show("没有可删除的节次")
+                            current.size <= 1 -> message.show("至少保留一节")
+                            else -> {
+                                repository.updateTimetable { it.copy(sections = it.sections.dropLast(1)) }
+                                message.show("已删除第 " + current.size + " 节")
+                            }
+                        }
+                    },
                 )
             }
         }
-        item { SectionTitle(text = "节次时间") }
         item {
-            SectionTimeSection(
-                sections = timetable?.sections.orEmpty(),
-                onEdit = { slot -> editingSlot = slot },
-                onAdd = {
-                    val current = timetable?.sections.orEmpty()
-                    val lastEnd = current.lastOrNull()?.endMinute ?: DEFAULT_FIRST_START_MINUTE
-                    val start = (lastEnd + SECTION_BREAK_MINUTES).coerceAtMost(LATEST_START_MINUTE)
-                    val end = (start + SECTION_DURATION_MINUTES).coerceAtMost(DAY_END_MINUTE)
-                    if (end <= start) {
-                        message.show("节次已排满一天")
-                    } else {
-                        val slot = SectionSlot(
-                            index = current.size + 1,
-                            startMinute = start,
-                            endMinute = end,
-                        )
-                        repository.updateTimetable { it.copy(sections = it.sections + slot) }
-                        message.show("已添加第 " + slot.index + " 节")
-                    }
-                },
-                onDeleteLast = {
-                    val current = timetable?.sections.orEmpty()
-                    when {
-                        current.isEmpty() -> message.show("没有可删除的节次")
-                        current.size <= 1 -> message.show("至少保留一节")
-                        else -> {
-                            repository.updateTimetable { it.copy(sections = it.sections.dropLast(1)) }
-                            message.show("已删除第 " + current.size + " 节")
+            SectionBlock(title = "外观与密度", description = "深浅色与网格档位") {
+                AppearanceSection(
+                    settings = data.settings,
+                    onChange = { transform -> repository.updateSettings(transform) },
+                )
+            }
+        }
+        item {
+            SectionBlock(title = "数据", description = "导入、导出与加载结论") {
+                DataSection(
+                    courseCount = data.courses.size,
+                    sessionCount = data.sessions.size,
+                    eventCount = data.events.size,
+                    canUndo = canUndo,
+                    notice = notice,
+                    formats = codecs.exportable,
+                    onImport = onImport,
+                    onExport = { choosingFormat = true },
+                    onUndo = {
+                        scope.launch {
+                            val undone = importService.undo()
+                            message.show(if (undone) "已撤销导入" else "撤销不可用")
                         }
-                    }
-                },
-            )
+                    },
+                    onClearAll = {
+                        val current = repository.snapshot()
+                        repository.replaceAll(
+                            current.copy(
+                                courses = emptyList(),
+                                sessions = emptyList(),
+                                events = emptyList(),
+                            ),
+                        )
+                        message.show("已清空数据")
+                    },
+                )
+            }
         }
-        item { SectionTitle(text = "外观与密度") }
-        item {
-            AppearanceSection(
-                settings = data.settings,
-                onChange = { transform -> repository.updateSettings(transform) },
-            )
-        }
-        item { SectionTitle(text = "数据") }
-        item {
-            DataSection(
-                courseCount = data.courses.size,
-                sessionCount = data.sessions.size,
-                eventCount = data.events.size,
-                canUndo = canUndo,
-                notice = notice,
-                onImport = onImport,
-                onExport = {
-                    val document = exportService.export(repository.snapshot())
-                    pendingExport = document
-                    exportLauncher.launch(document.fileName)
-                },
-                onUndo = {
-                    scope.launch {
-                        val undone = importService.undo()
-                        message.show(if (undone) "已撤销导入" else "撤销不可用")
-                    }
-                },
-                onClearAll = {
-                    val current = repository.snapshot()
-                    repository.replaceAll(
-                        current.copy(
-                            courses = emptyList(),
-                            sessions = emptyList(),
-                            events = emptyList(),
-                        ),
-                    )
-                    message.show("已清空数据")
-                },
-            )
-        }
-        item { SectionTitle(text = "关于") }
-        item { AboutSection() }
+        item { SectionBlock(title = "关于") { AboutSection() } }
         item { AuthorFooter() }
+    }
+
+    if (choosingFormat) {
+        ExportFormatDialog(
+            formats = codecs.exportable,
+            onDismiss = { choosingFormat = false },
+            onSelect = { codec ->
+                choosingFormat = false
+                startExport(codec)
+            },
+        )
     }
 
     if (showStartDatePicker && timetable != null) {
@@ -336,31 +361,42 @@ fun LoadNoticeBanner(
 ) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    Column(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.surfaceVariant)
-            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+            .height(IntrinsicSize.Min)
+            .background(colors.surfaceVariant),
     ) {
-        Text(
-            text = notice.title,
-            style = typography.label,
-            color = noticeAccent(notice.level),
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(StrokeWidth.accentBar)
+                .background(noticeAccent(notice.level)),
         )
-        Text(
-            text = notice.detail,
-            style = typography.caption,
-            color = colors.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onOpenSettings) {
-                Text(text = "查看详情", style = typography.label)
-            }
-            TextButton(onClick = onDismiss) {
-                Text(text = "知道了", style = typography.label)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+        ) {
+            Text(
+                text = notice.title,
+                style = typography.label,
+                color = noticeAccent(notice.level),
+            )
+            Text(
+                text = notice.detail,
+                style = typography.caption,
+                color = colors.onSurfaceVariant,
+                maxLines = 2,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onOpenSettings) {
+                    Text(text = "查看详情", style = typography.label)
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(text = "知道了", style = typography.label)
+                }
             }
         }
     }
@@ -371,18 +407,18 @@ fun LoadNoticeBanner(
 private fun LoadNoticeCard(notice: LoadNotice, modifier: Modifier = Modifier) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
+    val accent = noticeAccent(notice.level)
+    val shape = RoundedCornerShape(Radii.panel)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.surfaceVariant)
+            .clip(shape)
+            .background(colors.surface)
+            .border(StrokeWidth.hairline, accent, shape)
             .padding(Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        Text(
-            text = notice.title,
-            style = typography.label,
-            color = noticeAccent(notice.level),
-        )
+        Text(text = notice.title, style = typography.label, color = accent)
         Text(text = notice.detail, style = typography.caption, color = colors.onSurface)
         notice.facts.forEach { fact ->
             Text(text = fact, style = typography.caption, color = colors.onSurfaceVariant)
@@ -398,42 +434,77 @@ private fun LoadNoticeCard(notice: LoadNotice, modifier: Modifier = Modifier) {
 private fun noticeAccent(level: LoadNoticeLevel): Color {
     val colors = LocalSemanticColors.current
     return when (level) {
-        LoadNoticeLevel.INFO -> colors.accentToday
         LoadNoticeLevel.WARNING -> colors.accentConflict
         LoadNoticeLevel.ERROR -> colors.danger
     }
 }
 
-/* 分区小标题 */
+/* 页面主标题,每屏只保留这一层标题 */
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = LocalAppTypography.current.heading,
-        color = LocalSemanticColors.current.onSurface,
-        modifier = Modifier.padding(start = Spacing.xxs, top = Spacing.xs),
+private fun PageHeader(title: String, description: String) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
+    Column(
+        modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.xxs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+    ) {
+        Text(text = title, style = typography.title, color = colors.onSurface)
+        Text(text = description, style = typography.caption, color = colors.onSurfaceVariant)
+    }
+}
+
+/* 分区: 标题与说明在上,分组面板在下 */
+@Composable
+private fun SectionBlock(
+    title: String,
+    description: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+            Text(text = title, style = typography.heading, color = colors.onSurface)
+            if (description != null) {
+                Text(text = description, style = typography.caption, color = colors.onSurfaceVariant)
+            }
+        }
+        Panel(content = content)
+    }
+}
+
+/* 分组面板: 面板圆角加一条细描边,不用阴影 */
+@Composable
+private fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val colors = LocalSemanticColors.current
+    val shape = RoundedCornerShape(Radii.panel)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surfaceVariant)
+            .border(StrokeWidth.hairline, colors.outlineVariant, shape),
+        content = content,
     )
 }
 
-/* 单段说明卡片,用于无数据可编辑的分区 */
+/* 无数据可编辑时的单行说明 */
 @Composable
-private fun HintCard(text: String) {
+private fun HintRow(text: String) {
     val colors = LocalSemanticColors.current
-    val typography = LocalAppTypography.current
     Text(
         text = text,
-        style = typography.caption,
+        style = LocalAppTypography.current.caption,
         color = colors.onSurfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surfaceVariant)
-            .padding(Spacing.md),
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
     )
 }
 
 /* 学期分区,课表名、开学第一周周一与总周数 */
 @Composable
-private fun TermSection(
+private fun ColumnScope.TermSection(
     timetable: Timetable,
     onNameChange: (String) -> Unit,
     onWeeksChange: (Int) -> Unit,
@@ -441,45 +512,44 @@ private fun TermSection(
 ) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    Column(
+    OutlinedTextField(
+        value = timetable.name,
+        onValueChange = onNameChange,
+        label = { Text(text = "课表名") },
+        singleLine = true,
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surfaceVariant)
-            .padding(Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+    )
+    HorizontalDivider(color = colors.outlineVariant)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onPickStartDate)
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        OutlinedTextField(
-            value = timetable.name,
-            onValueChange = onNameChange,
-            label = { Text(text = "课表名") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+        Icon(
+            imageVector = Icons.Default.DateRange,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant,
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onPickStartDate)
-                .padding(vertical = Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
+        Spacer(modifier = Modifier.width(Spacing.md))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
         ) {
-            Icon(
-                imageVector = Icons.Default.DateRange,
-                contentDescription = null,
-                tint = colors.onSurfaceVariant,
+            Text(text = "开学第一周周一", style = typography.body, color = colors.onSurface)
+            Text(
+                text = TimeFormat.date(LocalDate.ofEpochDay(timetable.startEpochDay)),
+                style = typography.caption,
+                color = colors.onSurfaceVariant,
             )
-            Spacer(modifier = Modifier.width(Spacing.md))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "开学第一周周一", style = typography.body, color = colors.onSurface)
-                Text(
-                    text = TimeFormat.date(LocalDate.ofEpochDay(timetable.startEpochDay)),
-                    style = typography.caption,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            Text(text = "选择", style = typography.label, color = colors.accentToday)
         }
-        WeekCountRow(weeks = timetable.totalWeeks, onWeeksChange = onWeeksChange)
+        Text(text = "选择", style = typography.caption, color = colors.accentToday)
     }
+    HorizontalDivider(color = colors.outlineVariant)
+    WeekCountRow(weeks = timetable.totalWeeks, onWeeksChange = onWeeksChange)
 }
 
 /* 总周数步进输入,取值收敛到课表允许范围 */
@@ -490,7 +560,9 @@ private fun WeekCountRow(weeks: Int, onWeeksChange: (Int) -> Unit) {
     var text by remember(weeks) { mutableStateOf(weeks.toString()) }
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Spacing.lg, end = Spacing.md, top = Spacing.xxs, bottom = Spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -499,43 +571,48 @@ private fun WeekCountRow(weeks: Int, onWeeksChange: (Int) -> Unit) {
             color = colors.onSurface,
             modifier = Modifier.weight(1f),
         )
-        IconButton(
-            onClick = { onWeeksChange((weeks - 1).coerceAtLeast(Timetable.MIN_TOTAL_WEEKS)) },
-            enabled = weeks > Timetable.MIN_TOTAL_WEEKS,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                contentDescription = "减少总周数",
+            IconButton(
+                onClick = { onWeeksChange((weeks - 1).coerceAtLeast(Timetable.MIN_TOTAL_WEEKS)) },
+                enabled = weeks > Timetable.MIN_TOTAL_WEEKS,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "减少总周数",
+                )
+            }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { raw ->
+                    val digits = raw.filter { it.isDigit() }.take(2)
+                    text = digits
+                    digits.toIntOrNull()?.let { value ->
+                        onWeeksChange(value.coerceIn(Timetable.MIN_TOTAL_WEEKS, Timetable.MAX_TOTAL_WEEKS))
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(WEEK_FIELD_WIDTH),
             )
-        }
-        OutlinedTextField(
-            value = text,
-            onValueChange = { raw ->
-                val digits = raw.filter { it.isDigit() }.take(2)
-                text = digits
-                digits.toIntOrNull()?.let { value ->
-                    onWeeksChange(value.coerceIn(Timetable.MIN_TOTAL_WEEKS, Timetable.MAX_TOTAL_WEEKS))
-                }
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.width(WEEK_FIELD_WIDTH),
-        )
-        IconButton(
-            onClick = { onWeeksChange((weeks + 1).coerceAtMost(Timetable.MAX_TOTAL_WEEKS)) },
-            enabled = weeks < Timetable.MAX_TOTAL_WEEKS,
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "增加总周数",
-            )
+            IconButton(
+                onClick = { onWeeksChange((weeks + 1).coerceAtMost(Timetable.MAX_TOTAL_WEEKS)) },
+                enabled = weeks < Timetable.MAX_TOTAL_WEEKS,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "增加总周数",
+                )
+            }
         }
     }
 }
 
 /* 节次时间分区,逐节编辑并支持追加与删除末节 */
 @Composable
-private fun SectionTimeSection(
+private fun ColumnScope.SectionTimeSection(
     sections: List<SectionSlot>,
     onEdit: (SectionSlot) -> Unit,
     onAdd: () -> Unit,
@@ -543,46 +620,36 @@ private fun SectionTimeSection(
 ) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    Column(
+    if (sections.isEmpty()) {
+        HintRow(text = "暂无节次,可先添加一节")
+    } else {
+        sections.forEachIndexed { position, slot ->
+            if (position > 0) HorizontalDivider(color = colors.outlineVariant)
+            SectionTimeRow(slot = slot, onClick = { onEdit(slot) })
+        }
+    }
+    HorizontalDivider(color = colors.outlineVariant)
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surfaceVariant),
+            .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.End,
     ) {
-        if (sections.isEmpty()) {
-            Text(
-                text = "暂无节次,可先添加一节",
-                style = typography.caption,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(Spacing.md),
+        TextButton(onClick = onAdd) {
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = null,
+                tint = colors.accentToday,
+                modifier = Modifier.size(Spacing.lg),
             )
-        } else {
-            sections.forEachIndexed { position, slot ->
-                if (position > 0) HorizontalDivider(color = colors.outlineVariant)
-                SectionTimeRow(slot = slot, onClick = { onEdit(slot) })
-            }
+            Text(text = "添加节次", style = typography.label)
         }
-        HorizontalDivider(color = colors.outlineVariant)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End,
-        ) {
-            TextButton(onClick = onAdd) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(Spacing.lg),
-                )
-                Text(text = "添加节次", style = typography.label)
-            }
-            ConfirmActionButton(
-                label = "删除末节",
-                confirmLabel = "确认删除",
-                onConfirm = onDeleteLast,
-            )
-        }
+        ConfirmActionButton(
+            label = "删除末节",
+            confirmLabel = "确认删除",
+            onConfirm = onDeleteLast,
+        )
     }
 }
 
@@ -610,63 +677,53 @@ private fun SectionTimeRow(slot: SectionSlot, onClick: () -> Unit) {
             color = colors.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        Text(
-            text = "编辑",
-            style = typography.label,
-            color = colors.accentToday,
-        )
+        Text(text = "编辑", style = typography.caption, color = colors.accentToday)
     }
 }
 
 /* 外观与密度分区 */
 @Composable
-private fun AppearanceSection(
+private fun ColumnScope.AppearanceSection(
     settings: UserSettings,
     onChange: ((UserSettings) -> UserSettings) -> Unit,
 ) {
     val colors = LocalSemanticColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.surfaceVariant),
-    ) {
-        SwitchRow(
-            title = "动态取色",
-            description = "Android 12 及以上跟随壁纸配色",
-            checked = settings.dynamicColor,
-            onCheckedChange = { value -> onChange { it.copy(dynamicColor = value) } },
-        )
-        HorizontalDivider(color = colors.outlineVariant)
-        SwitchRow(
-            title = "跟随系统深浅色",
-            description = "关闭后可手动指定深浅色",
-            checked = settings.followSystemDark,
-            onCheckedChange = { value -> onChange { it.copy(followSystemDark = value) } },
-        )
-        HorizontalDivider(color = colors.outlineVariant)
-        SwitchRow(
-            title = "深色模式",
-            description = if (settings.followSystemDark) "跟随系统时不可调整" else "手动指定深色外观",
-            checked = settings.darkTheme,
-            enabled = !settings.followSystemDark,
-            onCheckedChange = { value -> onChange { it.copy(darkTheme = value) } },
-        )
-        HorizontalDivider(color = colors.outlineVariant)
-        SwitchRow(
-            title = "显示周末",
-            description = "关闭后课程表只展示工作日",
-            checked = settings.showWeekend,
-            onCheckedChange = { value -> onChange { it.copy(showWeekend = value) } },
-        )
-        HorizontalDivider(color = colors.outlineVariant)
-        DensityRow(
-            density = settings.density,
-            onChange = { density -> onChange { it.copy(density = density) } },
-        )
-    }
+    SwitchRow(
+        title = "动态取色",
+        description = "Android 12 及以上跟随壁纸配色",
+        checked = settings.dynamicColor,
+        onCheckedChange = { value -> onChange { it.copy(dynamicColor = value) } },
+    )
+    HorizontalDivider(color = colors.outlineVariant)
+    SwitchRow(
+        title = "跟随系统深浅色",
+        description = "关闭后可手动指定深浅色",
+        checked = settings.followSystemDark,
+        onCheckedChange = { value -> onChange { it.copy(followSystemDark = value) } },
+    )
+    HorizontalDivider(color = colors.outlineVariant)
+    SwitchRow(
+        title = "深色模式",
+        description = if (settings.followSystemDark) "跟随系统时不可调整" else "手动指定深色外观",
+        checked = settings.darkTheme,
+        enabled = !settings.followSystemDark,
+        onCheckedChange = { value -> onChange { it.copy(darkTheme = value) } },
+    )
+    HorizontalDivider(color = colors.outlineVariant)
+    SwitchRow(
+        title = "显示周末",
+        description = "关闭后课程表只展示工作日",
+        checked = settings.showWeekend,
+        onCheckedChange = { value -> onChange { it.copy(showWeekend = value) } },
+    )
+    HorizontalDivider(color = colors.outlineVariant)
+    DensityRow(
+        density = settings.density,
+        onChange = { density -> onChange { it.copy(density = density) } },
+    )
 }
 
-/* 单条开关项 */
+/* 单条开关项,开关固定在行尾 */
 @Composable
 private fun SwitchRow(
     title: String,
@@ -681,10 +738,13 @@ private fun SwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+        ) {
             Text(
                 text = title,
                 style = typography.body,
@@ -692,6 +752,7 @@ private fun SwitchRow(
             )
             Text(text = description, style = typography.caption, color = colors.onSurfaceVariant)
         }
+        Spacer(modifier = Modifier.width(Spacing.md))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -708,7 +769,7 @@ private fun DensityRow(density: GridDensity, onChange: (GridDensity) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         Text(text = "网格密度", style = typography.body, color = colors.onSurface)
@@ -717,16 +778,42 @@ private fun DensityRow(density: GridDensity, onChange: (GridDensity) -> Unit) {
             style = typography.caption,
             color = colors.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Row(
+            modifier = Modifier.padding(top = Spacing.xxs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
             GridDensity.entries.forEach { option ->
-                FilterChip(
+                DensityChip(
+                    label = densityText(option),
                     selected = option == density,
                     onClick = { onChange(option) },
-                    label = { Text(text = densityText(option), style = typography.label) },
                 )
             }
         }
     }
+}
+
+/* 密度档位按钮,选中项以强调色描边与浅底标出 */
+@Composable
+private fun DensityChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
+    val shape = RoundedCornerShape(Radii.sm)
+    Text(
+        text = label,
+        style = typography.label,
+        color = if (selected) colors.accentToday else colors.onSurfaceVariant,
+        modifier = Modifier
+            .clip(shape)
+            .background(if (selected) colors.todayTint else colors.surface)
+            .border(
+                width = StrokeWidth.hairline,
+                color = if (selected) colors.accentToday else colors.outlineVariant,
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+    )
 }
 
 /* 密度档位名称 */
@@ -738,12 +825,13 @@ private fun densityText(density: GridDensity): String = when (density) {
 
 /* 数据分区,承载导入、导出、撤销与清空,并显示加载结论 */
 @Composable
-private fun DataSection(
+private fun ColumnScope.DataSection(
     courseCount: Int,
     sessionCount: Int,
     eventCount: Int,
     canUndo: Boolean,
     notice: LoadNotice?,
+    formats: List<ScheduleCodec>,
     onImport: () -> Unit,
     onExport: () -> Unit,
     onUndo: () -> Unit,
@@ -751,61 +839,69 @@ private fun DataSection(
 ) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
+    Text(
+        text = "课程 " + courseCount + " 门 · 课次 " + sessionCount + " 条 · 日程 " + eventCount + " 条",
+        style = typography.caption,
+        color = colors.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+    )
+    HorizontalDivider(color = colors.outlineVariant)
+    ActionRow(
+        title = "导入文件",
+        description = "选择文件后自动识别格式",
+        actionLabel = "导入",
+        onClick = onImport,
+    )
+    HorizontalDivider(color = colors.outlineVariant)
+    ActionRow(
+        title = "导出课表",
+        description = exportHint(formats),
+        actionLabel = "导出",
+        onClick = onExport,
+    )
+    if (canUndo) {
+        HorizontalDivider(color = colors.outlineVariant)
+        ActionRow(
+            title = "撤销上次导入",
+            description = "回到导入前的数据,再次编辑后失效",
+            actionLabel = "撤销",
+            onClick = onUndo,
+        )
+    }
+    HorizontalDivider(color = colors.outlineVariant)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+        ) {
+            Text(text = "清空数据", style = typography.body, color = colors.onSurface)
+            Text(
+                text = "删除全部课程、课次与日程,保留学期设置",
+                style = typography.caption,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        Spacer(modifier = Modifier.width(Spacing.md))
+        ConfirmActionButton(
+            label = "清空",
+            confirmLabel = "确认清空",
+            onConfirm = onClearAll,
+        )
+    }
+    HorizontalDivider(color = colors.outlineVariant)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surfaceVariant)
             .padding(Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Text(
-            text = "课程 " + courseCount + " 门 · 课次 " + sessionCount + " 条 · 日程 " + eventCount + " 条",
-            style = typography.caption,
-            color = colors.onSurfaceVariant,
-        )
-        ActionRow(
-            title = "导入文件",
-            description = "本应用导出文件、WakeUp 备份与日历",
-            actionLabel = "导入",
-            onClick = onImport,
-        )
-        HorizontalDivider(color = colors.outlineVariant)
-        ActionRow(
-            title = "导出课表",
-            description = "导出当前课表为私有格式文件",
-            actionLabel = "导出",
-            onClick = onExport,
-        )
-        if (canUndo) {
-            HorizontalDivider(color = colors.outlineVariant)
-            ActionRow(
-                title = "撤销上次导入",
-                description = "回到导入前的数据,再次编辑后失效",
-                actionLabel = "撤销",
-                onClick = onUndo,
-            )
-        }
-        HorizontalDivider(color = colors.outlineVariant)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "清空数据", style = typography.body, color = colors.onSurface)
-                Text(
-                    text = "删除全部课程、课次与日程,保留学期设置",
-                    style = typography.caption,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            ConfirmActionButton(
-                label = "清空",
-                confirmLabel = "确认清空",
-                onConfirm = onClearAll,
-            )
-        }
         if (notice != null) {
-            HorizontalDivider(color = colors.outlineVariant)
             LoadNoticeCard(notice = notice)
         } else {
             Text(
@@ -828,30 +924,79 @@ private fun ActionRow(
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+        ) {
             Text(text = title, style = typography.body, color = colors.onSurface)
             Text(text = description, style = typography.caption, color = colors.onSurfaceVariant)
         }
+        Spacer(modifier = Modifier.width(Spacing.md))
         TextButton(onClick = onClick) {
-            Text(text = actionLabel, style = typography.label)
+            Text(text = actionLabel, style = typography.label, color = colors.accentToday)
         }
     }
 }
 
+/* 导出格式选择的说明文本,格式清单来自注册表 */
+private fun exportHint(formats: List<ScheduleCodec>): String =
+    if (formats.isEmpty()) "没有可导出的格式" else "可选格式: " + formats.joinToString("、") { it.displayName }
+
+/* 导出格式选择对话框,选中后由对应组件给出文件名与 MIME */
+@Composable
+private fun ExportFormatDialog(
+    formats: List<ScheduleCodec>,
+    onDismiss: () -> Unit,
+    onSelect: (ScheduleCodec) -> Unit,
+) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(Radii.lg),
+        containerColor = colors.surface,
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "取消", style = typography.label)
+            }
+        },
+        title = {
+            Text(text = "选择导出格式", style = typography.heading, color = colors.onSurface)
+        },
+        text = {
+            Column {
+                formats.forEachIndexed { position, codec ->
+                    if (position > 0) HorizontalDivider(color = colors.outlineVariant)
+                    Text(
+                        text = codec.displayName,
+                        style = typography.body,
+                        color = colors.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(codec) }
+                            .padding(vertical = Spacing.md),
+                    )
+                }
+            }
+        },
+    )
+}
+
 /* 关于分区 */
 @Composable
-private fun AboutSection() {
+private fun ColumnScope.AboutSection() {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surfaceVariant)
-            .padding(Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+            .padding(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         Text(text = AppMetadata.APP_NAME, style = typography.heading, color = colors.onSurface)
         Text(
@@ -920,6 +1065,6 @@ private const val DAY_END_MINUTE = 24 * 60
 /* 每天的毫秒数,用于日期选择器的毫秒与天数换算 */
 private const val MILLIS_PER_DAY = 86_400_000L
 
-/* 固定列宽 */
-private val WEEK_FIELD_WIDTH = 84.dp
-private val SECTION_LABEL_WIDTH = 72.dp
+/* 步进输入框与节次标签的固定宽度,由间距刻度累加 */
+private val WEEK_FIELD_WIDTH = Spacing.xxl * 2 + Spacing.xl
+private val SECTION_LABEL_WIDTH = Spacing.xxl * 2 + Spacing.sm

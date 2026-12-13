@@ -1,5 +1,7 @@
 package io.github.julardepick.scheduler.ui.agenda
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -19,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -38,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import io.github.julardepick.scheduler.data.model.Course
 import io.github.julardepick.scheduler.data.model.ScheduleEvent
 import io.github.julardepick.scheduler.domain.TimeFormat
@@ -46,7 +49,9 @@ import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
+import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
+import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 import java.time.LocalDate
 
 /* 新增或编辑单条日程的表单对话框,课程选择取当前课表的课程列表 */
@@ -101,10 +106,13 @@ fun EventEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(Radii.lg),
+        containerColor = colors.surface,
         title = {
             Text(
                 text = if (initial == null) "新增日程" else "编辑日程",
                 style = typography.heading,
+                color = colors.onSurface,
             )
         },
         text = {
@@ -112,7 +120,7 @@ fun EventEditDialog(
                 modifier = Modifier
                     .heightIn(max = MAX_FORM_HEIGHT)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 OutlinedTextField(
                     value = title,
@@ -127,30 +135,14 @@ fun EventEditDialog(
                     onNext = { epochDay += 1 },
                     onPick = { showDatePicker = true },
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "全天",
-                        style = typography.body,
-                        color = colors.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(checked = allDay, onCheckedChange = { allDay = it })
-                }
-                if (!allDay) {
-                    TimeField(
-                        label = "开始时间",
-                        minuteOfDay = startMinute,
-                        onClick = { showStartPicker = true },
-                    )
-                    TimeField(
-                        label = "结束时间",
-                        minuteOfDay = endMinute,
-                        onClick = { showEndPicker = true },
-                    )
-                }
+                TimeSection(
+                    allDay = allDay,
+                    startMinute = startMinute,
+                    endMinute = endMinute,
+                    onAllDayChange = { allDay = it },
+                    onPickStart = { showStartPicker = true },
+                    onPickEnd = { showEndPicker = true },
+                )
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
@@ -257,10 +249,13 @@ private fun AgendaTimePickerDialog(
     onConfirm: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = title, style = typography.heading) },
+        shape = RoundedCornerShape(Radii.lg),
+        containerColor = colors.surface,
+        title = { Text(text = title, style = typography.heading, color = colors.onSurface) },
         text = {
             Box(contentAlignment = Alignment.Center) {
                 content()
@@ -279,7 +274,7 @@ private fun AgendaTimePickerDialog(
     )
 }
 
-/* 日期选择行,支持前后一天微调与日历弹窗 */
+/* 日期选择行,日期与星期在上,微调与日历入口在下 */
 @Composable
 private fun DateSelector(
     epochDay: Long,
@@ -290,41 +285,91 @@ private fun DateSelector(
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     val date = LocalDate.ofEpochDay(epochDay)
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(StrokeWidth.hairline, colors.outlineVariant, RoundedCornerShape(Radii.panel))
+            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "日期",
-                style = typography.label,
+                style = typography.caption,
                 color = colors.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
             )
+            Spacer(modifier = Modifier.width(Spacing.sm))
             Text(
                 text = TimeFormat.date(date) + " " + TimeFormat.weekDay(date),
                 style = typography.body,
                 color = colors.onSurface,
+                modifier = Modifier.weight(1f),
             )
+            TextButton(onClick = onPick) {
+                Text(text = "选择日期", style = typography.label, color = colors.accentToday)
+            }
         }
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onPrevious) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                     contentDescription = "前一天",
+                    tint = colors.onSurfaceVariant,
                 )
-                Text(text = "前一天", style = typography.label)
+                Text(text = "前一天", style = typography.label, color = colors.onSurfaceVariant)
             }
             TextButton(onClick = onNext) {
-                Text(text = "后一天", style = typography.label)
+                Text(text = "后一天", style = typography.label, color = colors.onSurfaceVariant)
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "后一天",
+                    tint = colors.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = onPick) {
-                Text(text = "选择日期", style = typography.label)
-            }
+            Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/* 全天开关与起止时间同属一个面板,关闭全天后时间行隐藏 */
+@Composable
+private fun TimeSection(
+    allDay: Boolean,
+    startMinute: Int,
+    endMinute: Int,
+    onAllDayChange: (Boolean) -> Unit,
+    onPickStart: () -> Unit,
+    onPickEnd: () -> Unit,
+) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(StrokeWidth.hairline, colors.outlineVariant, RoundedCornerShape(Radii.panel)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "全天",
+                style = typography.body,
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(checked = allDay, onCheckedChange = onAllDayChange)
+        }
+        if (!allDay) {
+            HorizontalDivider(color = colors.outlineVariant)
+            TimeField(label = "开始时间", minuteOfDay = startMinute, onClick = onPickStart)
+            HorizontalDivider(color = colors.outlineVariant)
+            TimeField(label = "结束时间", minuteOfDay = endMinute, onClick = onPickEnd)
         }
     }
 }
@@ -338,7 +383,7 @@ private fun TimeField(label: String, minuteOfDay: Int, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = Spacing.xs),
+            .padding(horizontal = Spacing.md, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -350,10 +395,10 @@ private fun TimeField(label: String, minuteOfDay: Int, onClick: () -> Unit) {
         Text(
             text = TimeFormat.clock(minuteOfDay),
             style = typography.body,
-            color = colors.accentToday,
+            color = colors.onSurface,
         )
         Spacer(modifier = Modifier.width(Spacing.md))
-        Text(text = "修改", style = typography.label, color = colors.accentToday)
+        Text(text = "修改", style = typography.caption, color = colors.accentToday)
     }
 }
 
@@ -366,23 +411,30 @@ private fun CourseSelector(
 ) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Text(
             text = "关联课程",
-            style = typography.label,
+            style = typography.caption,
             color = colors.onSurfaceVariant,
         )
-        CourseOption(
-            label = "不关联",
-            selected = selectedId == null,
-            onClick = { onSelect(null) },
-        )
-        courses.forEach { course ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(StrokeWidth.hairline, colors.outlineVariant, RoundedCornerShape(Radii.panel))
+                .padding(Spacing.xs),
+        ) {
             CourseOption(
-                label = course.name,
-                selected = selectedId == course.id,
-                onClick = { onSelect(course.id) },
+                label = "不关联",
+                selected = selectedId == null,
+                onClick = { onSelect(null) },
             )
+            courses.forEach { course ->
+                CourseOption(
+                    label = course.name,
+                    selected = selectedId == course.id,
+                    onClick = { onSelect(course.id) },
+                )
+            }
         }
         if (courses.isEmpty()) {
             Text(
@@ -394,7 +446,7 @@ private fun CourseSelector(
     }
 }
 
-/* 单个课程选项 */
+/* 单个课程选项,选中项以今天浅底标出 */
 @Composable
 private fun CourseOption(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = LocalSemanticColors.current
@@ -402,7 +454,12 @@ private fun CourseOption(label: String, selected: Boolean, onClick: () -> Unit) 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .background(
+                color = if (selected) colors.todayTint else colors.surface,
+                shape = RoundedCornerShape(Radii.xs),
+            )
+            .clickable(onClick = onClick)
+            .padding(end = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = onClick)
@@ -416,8 +473,8 @@ private fun CourseOption(label: String, selected: Boolean, onClick: () -> Unit) 
     }
 }
 
-/* 表单最大高度,内容超出时在对话框内滚动 */
-private val MAX_FORM_HEIGHT = 460.dp
+/* 表单最大高度按间距刻度累加,内容超出时在对话框内滚动 */
+private val MAX_FORM_HEIGHT = Spacing.xxl * 14
 
 /* 一天的毫秒数,用于日期选择器与天数互转 */
 private const val MILLIS_PER_DAY = 86_400_000L

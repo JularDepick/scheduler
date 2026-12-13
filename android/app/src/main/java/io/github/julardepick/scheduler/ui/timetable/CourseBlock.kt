@@ -17,13 +17,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.julardepick.scheduler.domain.SessionBlock
+import io.github.julardepick.scheduler.ui.theme.DashPattern
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalCourseColors
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
@@ -33,6 +41,7 @@ import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 
 /*
  * 单个课程块: 三层配色、状态透明度与按列宽逐级降级;
+ * 非本周叠加虚线描边作为第二通道,当前节次在左侧立竖条;
  * 列宽不足时依次丢弃教师与周次、地点,极窄只留课程名首字,完整信息交给详情层。
  */
 @Composable
@@ -44,6 +53,8 @@ fun CourseBlock(
     /* 整列宽度,作为降级阈值的参照 */
     columnWidth: Dp,
     ended: Boolean,
+    /* 是否覆盖当前节次 */
+    current: Boolean,
     conflicting: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -53,8 +64,9 @@ fun CourseBlock(
     val semantic = LocalSemanticColors.current
     val palette = LocalCourseColors.current[block.course.colorKey]
     val shape = RoundedCornerShape(metrics.blockCorner)
+    val outOfWeek = !block.weeks.contains(week)
     val alpha = when {
-        !block.weeks.contains(week) -> StateOpacity.OUT_OF_WEEK
+        outOfWeek -> StateOpacity.OUT_OF_WEEK
         ended -> StateOpacity.ENDED
         else -> 1f
     }
@@ -79,7 +91,14 @@ fun CourseBlock(
             .graphicsLayer { this.alpha = alpha }
             .clip(shape)
             .background(palette.container)
-            .border(StrokeWidth.hairline, palette.border, shape)
+            .then(if (current) Modifier.currentBar(metrics.currentBarWidth, semantic.accentCurrent) else Modifier)
+            .then(
+                if (outOfWeek) {
+                    Modifier.dashedOutline(metrics.blockCorner, metrics.outOfWeekDash, semantic.outOfWeekOutline)
+                } else {
+                    Modifier.border(StrokeWidth.hairline, palette.border, shape)
+                },
+            )
             .clickable(onClick = onClick)
             .padding(metrics.blockPadding),
     ) {
@@ -127,6 +146,29 @@ fun CourseBlock(
             }
         }
     }
+}
+
+/* 当前节次竖条,贴块左侧满高绘制 */
+private fun Modifier.currentBar(width: Dp, color: Color): Modifier = drawBehind {
+    drawRect(color = color, size = Size(width.toPx(), size.height))
+}
+
+/* 非本周虚线描边,虚线度量取自网格令牌 */
+private fun Modifier.dashedOutline(corner: Dp, dash: DashPattern, color: Color): Modifier = drawBehind {
+    val stroke = dash.width.toPx()
+    val inset = stroke / 2f
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(inset, inset),
+        size = Size(size.width - stroke, size.height - stroke),
+        cornerRadius = CornerRadius(corner.toPx()),
+        style = Stroke(
+            width = stroke,
+            pathEffect = PathEffect.dashPathEffect(
+                intervals = floatArrayOf(dash.dashLength.toPx(), dash.gapLength.toPx()),
+            ),
+        ),
+    )
 }
 
 /* 教师与周次合并为一行,教师为空时只留周次 */

@@ -9,14 +9,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,7 +40,7 @@ import io.github.julardepick.scheduler.ui.components.LocalAppMessage
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalCourseColors
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
-import io.github.julardepick.scheduler.ui.theme.LocalTimetableMetrics
+import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 
@@ -78,23 +82,12 @@ fun CourseManageScreen(
             )
         }
         if (summaries.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                EmptyHint(
-                    text = "还没有课程,可先添加课程或从文件导入课表",
-                    modifier = Modifier.weight(1f),
-                )
-                Button(
-                    onClick = onImport,
-                    modifier = Modifier.padding(bottom = Spacing.lg),
-                ) {
-                    Text(text = "导入课表", style = typography.label)
-                }
-            }
+            EmptyHint(
+                text = "还没有课程,可先添加课程或从文件导入课表",
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                actionLabel = "导入课表",
+                onAction = onImport,
+            )
         } else {
             LazyColumn(
                 modifier = Modifier
@@ -124,7 +117,7 @@ fun CourseManageScreen(
     }
 }
 
-/* 单门课程的聚合行,点击进入编辑 */
+/* 单门课程的聚合行,行高统一,左侧课程色条取描边色,右侧只留图标按钮 */
 @Composable
 private fun CourseSummaryRow(
     summary: CourseSummary,
@@ -134,11 +127,15 @@ private fun CourseSummaryRow(
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     val courseColors = LocalCourseColors.current
-    val metrics = LocalTimetableMetrics.current
     val accent = courseColors[summary.course.colorKey]
+    val secondary = listOf(summary.course.shortName, summary.course.teacher)
+        .plus(summary.locations.joinToString("、"))
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = ROW_MIN_HEIGHT)
             .clickable(onClick = onClick)
             .padding(horizontal = Spacing.lg, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -147,32 +144,21 @@ private fun CourseSummaryRow(
             modifier = Modifier
                 .width(ACCENT_BAR_WIDTH)
                 .height(ACCENT_BAR_HEIGHT)
-                .clip(RoundedCornerShape(metrics.blockCorner))
+                .clip(RoundedCornerShape(Radii.xs))
                 .background(accent.border),
         )
         Spacer(modifier = Modifier.width(Spacing.md))
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = summary.course.name,
+                style = typography.body,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (secondary.isNotEmpty()) {
                 Text(
-                    text = summary.course.name,
-                    style = typography.heading,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (summary.course.shortName.isNotBlank()) {
-                    Text(
-                        text = "  " + summary.course.shortName,
-                        style = typography.caption,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (summary.course.teacher.isNotBlank()) {
-                Text(
-                    text = summary.course.teacher,
+                    text = secondary,
                     style = typography.caption,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
@@ -183,24 +169,22 @@ private fun CourseSummaryRow(
                 text = countAndWeeks(summary),
                 style = typography.caption,
                 color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            if (summary.locations.isNotEmpty()) {
-                Text(
-                    text = summary.locations.joinToString("、"),
-                    style = typography.caption,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
-        TextButton(onClick = onClick) {
-            Text(text = "编辑", style = typography.label)
+        IconButton(onClick = onClick) {
+            Icon(
+                imageVector = Icons.Default.Edit,
+                contentDescription = "编辑",
+                tint = colors.onSurfaceVariant,
+            )
         }
         ConfirmActionButton(
             label = "删除",
             confirmLabel = "确认删除",
             onConfirm = onDelete,
+            icon = Icons.Default.Delete,
         )
     }
 }
@@ -213,5 +197,9 @@ private fun countAndWeeks(summary: CourseSummary): String =
         "${summary.sessionCount} 个课次 · " + summary.weeks.describe()
     }
 
+/* 行内课程色条宽度与高度 */
 private val ACCENT_BAR_WIDTH = 4.dp
 private val ACCENT_BAR_HEIGHT = 44.dp
+
+/* 统一行高,容纳课程名与两行次信息 */
+private val ROW_MIN_HEIGHT = 72.dp

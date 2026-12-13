@@ -6,22 +6,28 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,15 +39,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import io.github.julardepick.scheduler.data.import.ImportCounts
 import io.github.julardepick.scheduler.data.import.ImportDraft
 import io.github.julardepick.scheduler.data.import.ImportPreview
 import io.github.julardepick.scheduler.data.import.ImportResult
 import io.github.julardepick.scheduler.data.import.ImportService
-import io.github.julardepick.scheduler.data.import.ImportSource
 import io.github.julardepick.scheduler.data.import.ImportStrategy
 import io.github.julardepick.scheduler.data.import.ImportTally
 import io.github.julardepick.scheduler.data.model.Diagnostic
@@ -53,6 +60,7 @@ import io.github.julardepick.scheduler.ui.components.EmptyHint
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
+import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 import kotlinx.coroutines.CoroutineScope
@@ -62,7 +70,8 @@ import kotlinx.coroutines.withContext
 
 /*
  * 导入页,分选择文件、预览与结果三态。
- * 预览显示识别结论、计数、按级别分组的问题清单与策略选择;阻断时只保留问题清单与关闭。
+ * 三态共用同一版式: 顶部标题、可滚动内容与贴底动作条;预览显示识别结论、计数、
+ * 按级别分组的问题清单与策略选择,阻断时只保留问题清单与关闭。
  */
 @Composable
 fun ImportScreen(
@@ -192,24 +201,49 @@ private fun ImportHeader(onClose: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.sm),
+                .padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.lg, bottom = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "导入课表",
-                style = typography.title,
-                color = colors.onSurface,
+            Column(
                 modifier = Modifier.weight(1f),
-            )
+                verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+            ) {
+                Text(text = "导入课表", style = typography.title, color = colors.onSurface)
+                Text(
+                    text = "选择文件后先预览,确认后再写入",
+                    style = typography.caption,
+                    color = colors.onSurfaceVariant,
+                )
+            }
             TextButton(onClick = onClose) {
                 Text(text = "关闭", style = typography.label)
             }
         }
-        Box(
+        HorizontalDivider(color = colors.outlineVariant)
+    }
+}
+
+/* 三态共用的版式: 内容区在上,动作条贴底,两者之间用细线分隔 */
+@Composable
+private fun StageScaffold(
+    content: @Composable ColumnScope.() -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    val colors = LocalSemanticColors.current
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            content = content,
+        )
+        HorizontalDivider(color = colors.outlineVariant)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(StrokeWidth.hairline)
-                .background(colors.outlineVariant),
+                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            content = actions,
         )
     }
 }
@@ -219,30 +253,29 @@ private fun ImportHeader(onClose: () -> Unit) {
 private fun ImportPicker(busy: Boolean, onPick: () -> Unit) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        EmptyHint(
-            text = PICK_HINT,
-            modifier = Modifier.weight(1f),
-            actionLabel = if (busy) null else "选择文件",
-            onAction = onPick,
-        )
-        if (busy) {
-            Row(
-                modifier = Modifier.padding(bottom = Spacing.lg),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+    StageScaffold(
+        content = { EmptyHint(text = PICK_HINT) },
+        actions = {
+            if (busy) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(PROGRESS_SIZE),
                     strokeWidth = StrokeWidth.accentBar,
                 )
                 Spacer(modifier = Modifier.width(Spacing.sm))
-                Text(text = "正在读取文件", style = typography.caption, color = colors.onSurfaceVariant)
+                Text(
+                    text = "正在读取文件",
+                    style = typography.caption,
+                    color = colors.onSurfaceVariant,
+                )
             }
-        }
-    }
+            Spacer(modifier = Modifier.weight(1f))
+            PrimaryButton(
+                label = "选择文件",
+                enabled = !busy,
+                onClick = onPick,
+            )
+        },
+    )
 }
 
 /* 预览态: 识别结论、计数、问题清单、策略选择与应用出口 */
@@ -263,80 +296,67 @@ private fun ImportReview(
         (draft.diagnostics + preview.diagnostics).distinct()
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
-            item {
-                SectionCard(title = "识别结论") {
-                    Text(
-                        text = sourceText(draft.source),
-                        style = typography.body,
-                        color = colors.onSurface,
-                    )
-                    Text(
-                        text = draft.sourceLabel,
-                        style = typography.caption,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (blocked) "文件存在阻断问题,不会写入任何数据" else "可继续选择策略后导入",
-                        style = typography.caption,
-                        color = if (blocked) colors.danger else colors.onSurfaceVariant,
-                    )
-                }
-            }
-            if (!blocked) {
+    StageScaffold(
+        content = {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+            ) {
                 item {
-                    SectionCard(title = "将写入的数量") {
-                        CountRow(label = "新增", tally = preview.counts.added)
-                        CountRow(label = "覆盖", tally = preview.counts.overwritten)
-                        CountRow(label = "跳过", tally = preview.counts.skipped)
-                        CountRow(label = "删除", tally = preview.counts.removed)
+                    SectionCard(title = "识别结论") {
+                        Text(
+                            text = draft.sourceLabel,
+                            style = typography.body,
+                            color = colors.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (blocked) "文件存在阻断问题,不会写入任何数据" else "可继续选择策略后导入",
+                            style = typography.caption,
+                            color = if (blocked) colors.danger else colors.onSurfaceVariant,
+                        )
                     }
                 }
-            }
-            if (diagnostics.isNotEmpty()) {
-                item {
-                    SectionCard(title = "问题清单") {
-                        DiagnosticGroups(diagnostics = diagnostics)
-                    }
-                }
-            }
-            if (!blocked) {
-                item {
-                    SectionCard(title = "冲突策略") {
-                        ImportStrategy.entries.forEach { option ->
-                            StrategyRow(
-                                strategy = option,
-                                selected = option == strategy,
-                                onSelect = { onStrategyChange(option) },
-                            )
+                if (!blocked) {
+                    item {
+                        SectionCard(title = "将写入的数量") {
+                            CountTable(counts = preview.counts)
                         }
-                        if (strategy == ImportStrategy.REPLACE) {
-                            Text(
-                                text = "将删除现有 " + tallyText(preview.counts.removed),
-                                style = typography.caption,
-                                color = colors.danger,
-                            )
+                    }
+                }
+                if (diagnostics.isNotEmpty()) {
+                    item {
+                        SectionCard(title = "问题清单") {
+                            DiagnosticGroups(diagnostics = diagnostics)
+                        }
+                    }
+                }
+                if (!blocked) {
+                    item {
+                        SectionCard(title = "冲突策略") {
+                            ImportStrategy.entries.forEachIndexed { position, option ->
+                                if (position > 0) HorizontalDivider(color = colors.outlineVariant)
+                                StrategyRow(
+                                    strategy = option,
+                                    selected = option == strategy,
+                                    onSelect = { onStrategyChange(option) },
+                                )
+                            }
+                            if (strategy == ImportStrategy.REPLACE) {
+                                Text(
+                                    text = "将删除现有 " + tallyText(preview.counts.removed),
+                                    style = typography.caption,
+                                    color = colors.danger,
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-        HorizontalDivider(color = colors.outlineVariant)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        },
+        actions = {
             TextButton(onClick = onClose) {
                 Text(text = "关闭", style = typography.label)
             }
@@ -354,15 +374,14 @@ private fun ImportReview(
                     onConfirm = { onApply(preview) },
                 )
 
-                else -> TextButton(
-                    onClick = { onApply(preview) },
+                else -> PrimaryButton(
+                    label = if (busy) "正在导入" else "导入",
                     enabled = !busy,
-                ) {
-                    Text(text = if (busy) "正在导入" else "导入", style = typography.label)
-                }
+                    onClick = { onApply(preview) },
+                )
             }
-        }
-    }
+        },
+    )
 }
 
 /* 结果态: 写入数量与撤销出口 */
@@ -375,91 +394,169 @@ private fun ImportResultView(
 ) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
-    ) {
-        Text(
-            text = if (result.applied) "导入完成" else "导入未写入",
-            style = typography.title,
-            color = colors.onSurface,
-        )
-        Text(
-            text = result.message,
-            style = typography.body,
-            color = colors.onSurfaceVariant,
-        )
-        SectionCard(title = "写入数量") {
-            CountRow(label = "新增", tally = result.counts.added)
-            CountRow(label = "覆盖", tally = result.counts.overwritten)
-            CountRow(label = "跳过", tally = result.counts.skipped)
-            CountRow(label = "删除", tally = result.counts.removed)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    StageScaffold(
+        content = {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+            ) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        Text(
+                            text = if (result.applied) "导入完成" else "导入未写入",
+                            style = typography.heading,
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            text = result.message,
+                            style = typography.body,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                item {
+                    SectionCard(title = "写入数量") {
+                        CountTable(counts = result.counts)
+                    }
+                }
+            }
+        },
+        actions = {
             TextButton(onClick = onUndo, enabled = result.applied && !busy) {
                 Text(text = "撤销导入", style = typography.label, color = colors.danger)
             }
             Spacer(modifier = Modifier.weight(1f))
-            TextButton(onClick = onClose) {
-                Text(text = "完成", style = typography.label)
-            }
-        }
-    }
+            PrimaryButton(label = "完成", onClick = onClose)
+        },
+    )
 }
 
 /* 读取失败态,只保留重试与关闭 */
 @Composable
 private fun ImportFailure(message: String, onRetry: () -> Unit) {
-    EmptyHint(
-        text = message,
-        actionLabel = "重新选择文件",
-        onAction = onRetry,
+    StageScaffold(
+        content = { EmptyHint(text = message) },
+        actions = {
+            Spacer(modifier = Modifier.weight(1f))
+            PrimaryButton(label = "重新选择文件", onClick = onRetry)
+        },
     )
 }
 
-/* 分区卡片,标题与内容同卡 */
+/* 分区卡片,面板圆角加一条细描边 */
 @Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
+private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
+    val shape = RoundedCornerShape(Radii.panel)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(shape)
             .background(colors.surfaceVariant)
-            .padding(Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            .border(StrokeWidth.hairline, colors.outlineVariant, shape)
+            .padding(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Text(text = title, style = typography.label, color = colors.onSurface)
+        Text(text = title, style = typography.heading, color = colors.onSurface)
         content()
     }
 }
 
-/* 单类计数的数量行 */
+/* 主操作按钮,底色取今天强调色 */
 @Composable
-private fun CountRow(label: String, tally: ImportTally) {
+private fun PrimaryButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(Radii.sm),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.accentToday,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = colors.surfaceVariant,
+            disabledContentColor = colors.onSurfaceVariant,
+        ),
+        contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
+    ) {
+        Text(text = label, style = typography.label)
+    }
+}
+
+/* 计数表: 首列是类别,其余四列为实体数量 */
+@Composable
+private fun CountTable(counts: ImportCounts) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = COUNT_LABEL_HEADER,
+                style = typography.micro,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.weight(COUNT_LABEL_WEIGHT),
+            )
+            COUNT_COLUMN_HEADERS.forEach { header ->
+                Text(
+                    text = header,
+                    style = typography.micro,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        HorizontalDivider(color = colors.outlineVariant)
+        CountTableRow(label = "新增", tally = counts.added)
+        CountTableRow(label = "覆盖", tally = counts.overwritten)
+        CountTableRow(label = "跳过", tally = counts.skipped)
+        CountTableRow(label = "删除", tally = counts.removed)
+    }
+}
+
+/* 计数表的一行,零值淡化以免干扰有效数字 */
+@Composable
+private fun CountTableRow(label: String, tally: ImportTally) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
             style = typography.caption,
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.width(COUNT_LABEL_WIDTH),
-        )
-        Text(
-            text = tallyText(tally),
-            style = typography.caption,
             color = colors.onSurface,
+            modifier = Modifier.weight(COUNT_LABEL_WEIGHT),
         )
+        CountCell(value = tally.timetables)
+        CountCell(value = tally.courses)
+        CountCell(value = tally.sessions)
+        CountCell(value = tally.events)
     }
+}
+
+/* 计数单元格,数字居中 */
+@Composable
+private fun RowScope.CountCell(value: Int) {
+    val colors = LocalSemanticColors.current
+    Text(
+        text = value.toString(),
+        style = LocalAppTypography.current.caption,
+        color = if (value == 0) colors.onSurfaceVariant else colors.onSurface,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.weight(1f),
+    )
 }
 
 /* 单个策略选项,选中后立即重算预览 */
@@ -474,12 +571,19 @@ private fun StrategyRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(
+                color = if (selected) colors.todayTint else Color.Transparent,
+                shape = RoundedCornerShape(Radii.xs),
+            )
             .clickable(onClick = onSelect)
             .padding(vertical = Spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = onSelect)
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+        ) {
             Text(
                 text = strategyText(strategy),
                 style = typography.body,
@@ -497,7 +601,6 @@ private fun StrategyRow(
 /* 按级别分组的问题清单,预览与设置页共用 */
 @Composable
 fun DiagnosticGroups(diagnostics: List<Diagnostic>, modifier: Modifier = Modifier) {
-    val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     val groups = remember(diagnostics) {
         DiagnosticLevel.entries.mapNotNull { level ->
@@ -507,20 +610,24 @@ fun DiagnosticGroups(diagnostics: List<Diagnostic>, modifier: Modifier = Modifie
     }
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         groups.forEach { (level, items) ->
-            Text(
-                text = levelLabel(level) + " " + items.size + " 条",
-                style = typography.label,
-                color = levelColor(level),
-            )
-            items.forEach { diagnostic ->
+            val accent = levelColor(level)
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
                 Text(
-                    text = diagnosticText(diagnostic),
-                    style = typography.caption,
-                    color = colors.onSurfaceVariant,
+                    text = levelLabel(level) + " " + items.size + " 条",
+                    style = typography.label,
+                    color = accent,
                 )
+                items.forEach { diagnostic ->
+                    Text(
+                        text = diagnosticText(diagnostic),
+                        style = typography.caption,
+                        color = accent,
+                        modifier = Modifier.padding(start = Spacing.md),
+                    )
+                }
             }
         }
     }
@@ -558,14 +665,6 @@ fun diagnosticText(diagnostic: Diagnostic): String {
 fun tallyText(tally: ImportTally): String =
     "课表 " + tally.timetables + " · 课程 " + tally.courses +
         " · 课次 " + tally.sessions + " · 日程 " + tally.events
-
-/* 来源结论的展示文本 */
-private fun sourceText(source: ImportSource): String = when (source) {
-    ImportSource.PORTABLE -> "本应用导出文件"
-    ImportSource.WAKEUP_BACKUP -> "WakeUp 备份文件"
-    ImportSource.WAKEUP_ICS -> "WakeUp 日历文件"
-    ImportSource.UNKNOWN -> "无法识别的来源"
-}
 
 /* 策略名称 */
 private fun strategyText(strategy: ImportStrategy): String = when (strategy) {
@@ -605,8 +704,12 @@ private fun displayNameOf(context: Context, uri: Uri): String? =
 /* 文件选择兜底类型,容纳扩展名未知的备份与日历文件 */
 private const val ANY_MIME_TYPE = "*/*"
 
-private const val PICK_HINT = "选择本应用导出的文件、WakeUp 备份或 WakeUp 日历文件"
+private const val PICK_HINT = "选择课表文件,格式自动识别"
 
-/* 进度指示与计数标签的固定尺寸 */
-private val PROGRESS_SIZE = 16.dp
-private val COUNT_LABEL_WIDTH = 48.dp
+/* 计数表的表头与列权重,首列承载类别名 */
+private const val COUNT_LABEL_HEADER = "类别"
+private const val COUNT_LABEL_WEIGHT = 1.6f
+private val COUNT_COLUMN_HEADERS = listOf("课表", "课程", "课次", "日程")
+
+/* 进度指示的固定尺寸 */
+private val PROGRESS_SIZE = Spacing.lg

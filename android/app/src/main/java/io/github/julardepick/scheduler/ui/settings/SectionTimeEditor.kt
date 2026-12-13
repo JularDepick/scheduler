@@ -1,5 +1,6 @@
 package io.github.julardepick.scheduler.ui.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import io.github.julardepick.scheduler.data.model.SectionSlot
 import io.github.julardepick.scheduler.domain.TimeFormat
@@ -28,6 +28,7 @@ import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
+import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 
 /* 编辑课表某一节上下课时间的对话框,校验通过后回调当天分钟数 */
 @Composable
@@ -47,7 +48,8 @@ fun SectionTimeEditorDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(Radii.lg),
-            tonalElevation = Spacing.xs,
+            color = colors.surface,
+            border = BorderStroke(StrokeWidth.hairline, colors.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -131,8 +133,8 @@ private fun ClockInputRow(
     ) {
         Text(
             text = label,
-            style = typography.body,
-            color = colors.onSurface,
+            style = typography.caption,
+            color = colors.onSurfaceVariant,
             modifier = Modifier.width(INPUT_LABEL_WIDTH),
         )
         OutlinedTextField(
@@ -173,6 +175,6 @@ private const val MINUTES_PER_HOUR = 60
 private const val MAX_HOUR = 23
 private const val MAX_MINUTE = 59
 
-/* 输入行标签与输入框宽度 */
-private val INPUT_LABEL_WIDTH = 48.dp
-private val INPUT_FIELD_WIDTH = 84.dp
+/* 输入行标签与输入框宽度,由间距刻度累加 */
+private val INPUT_LABEL_WIDTH = Spacing.xxl + Spacing.lg
+private val INPUT_FIELD_WIDTH = Spacing.xxl * 2 + Spacing.xl

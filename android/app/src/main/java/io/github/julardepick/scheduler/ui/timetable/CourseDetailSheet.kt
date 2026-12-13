@@ -25,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import io.github.julardepick.scheduler.data.model.Course
 import io.github.julardepick.scheduler.data.model.Session
 import io.github.julardepick.scheduler.data.model.weekdayNames
@@ -41,6 +40,7 @@ import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 
 /*
  * 只读课程详情弹层,按课程属性、课次列表与覆盖标记三段排布;
+ * 分区标题取 heading,字段取 body,标签取 caption;
  * 编辑与删除是本层仅有的两个显式出口,删除沿用三秒二次确认。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,16 +79,24 @@ fun CourseDetailSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(COLOR_DOT_SIZE)
+                        .size(Spacing.lg)
                         .clip(CircleShape)
                         .background(palette.container)
                         .border(StrokeWidth.hairline, palette.border, CircleShape),
                 )
                 Spacer(modifier = Modifier.width(Spacing.sm))
-                Text(text = course.name, style = typography.heading, color = semantic.onSurface)
+                Column {
+                    Text(text = course.name, style = typography.title, color = semantic.onSurface)
+                    if (course.shortName.isNotBlank()) {
+                        Text(
+                            text = course.shortName,
+                            style = typography.caption,
+                            color = semantic.onSurfaceVariant,
+                        )
+                    }
+                }
             }
             SectionTitle(text = "课程属性")
-            AttributeLine(label = "别名", value = course.shortName)
             AttributeLine(label = "教师", value = course.teacher)
             AttributeLine(label = "备注", value = course.note)
             SectionTitle(text = "课次列表")
@@ -112,13 +120,13 @@ fun CourseDetailSheet(
                         text = overrideSummary(session),
                         style = typography.caption,
                         color = semantic.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = Spacing.xxs),
+                        modifier = Modifier.padding(top = Spacing.xs),
                     )
                 }
             }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = Spacing.lg),
-                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth().padding(top = Spacing.xl),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = onEdit) {
@@ -134,38 +142,28 @@ fun CourseDetailSheet(
     }
 }
 
-/* 分段标题 */
+/* 分区标题,与字段之间留一档间距 */
 @Composable
 private fun SectionTitle(text: String) {
     val semantic = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     Text(
         text = text,
-        style = typography.label,
-        color = semantic.onSurfaceVariant,
+        style = typography.heading,
+        color = semantic.onSurface,
         modifier = Modifier.padding(top = Spacing.lg, bottom = Spacing.xs),
     )
 }
 
-/* 属性行,值为空时整行不渲染 */
+/* 属性行,标签在上取值在下,值为空时整行不渲染 */
 @Composable
 private fun AttributeLine(label: String, value: String) {
     if (value.isBlank()) return
     val semantic = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xxs)) {
-        Text(
-            text = label,
-            style = typography.body,
-            color = semantic.onSurfaceVariant,
-            modifier = Modifier.width(ATTRIBUTE_LABEL_WIDTH),
-        )
-        Text(
-            text = value,
-            style = typography.body,
-            color = semantic.onSurface,
-            modifier = Modifier.weight(1f),
-        )
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xs)) {
+        Text(text = label, style = typography.caption, color = semantic.onSurfaceVariant)
+        Text(text = value, style = typography.body, color = semantic.onSurface)
     }
 }
 
@@ -201,11 +199,11 @@ private fun SessionRow(session: Session, courseTeacher: String, member: Boolean)
             Text(text = detail, style = typography.caption, color = semantic.onSurfaceVariant)
         }
         if (markers.isNotEmpty()) {
-            Row(modifier = Modifier.padding(top = Spacing.xxs)) {
-                markers.forEach { marker ->
-                    MarkerChip(text = marker)
-                    Spacer(modifier = Modifier.width(Spacing.xs))
-                }
+            Row(
+                modifier = Modifier.padding(top = Spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                markers.forEach { marker -> MarkerChip(text = marker) }
             }
         }
     }
@@ -249,11 +247,5 @@ private fun sectionText(session: Session): String =
     }
 
 private fun weekdayName(weekday: Int): String = weekdayNames.getOrNull(weekday - 1).orEmpty()
-
-/* 配色示意点直径 */
-private val COLOR_DOT_SIZE = 14.dp
-
-/* 属性标签列宽 */
-private val ATTRIBUTE_LABEL_WIDTH = 64.dp
 
 private const val DETAIL_SEPARATOR = " · "
