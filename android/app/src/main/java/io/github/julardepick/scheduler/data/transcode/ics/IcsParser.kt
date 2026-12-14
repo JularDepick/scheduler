@@ -152,7 +152,26 @@ object IcsParser {
             interval = interval,
             until = parts["UNTIL"]?.let(::dateOf),
             count = parts["COUNT"]?.toIntOrNull(),
+            byDay = parts["BYDAY"]?.let { parseByDay(it, index, diagnostics) } ?: emptyList(),
         )
+    }
+
+    /* 每周重复的星期集合;序号前缀(如 1MO)只取星期,无法识别的取值给出提示 */
+    private fun parseByDay(
+        value: String,
+        index: Int,
+        diagnostics: MutableList<Diagnostic>,
+    ): List<Int> {
+        val days = mutableListOf<Int>()
+        value.split(',').forEach { token ->
+            val weekday = WEEKDAYS[token.trim().uppercase().takeLast(WEEKDAY_CHARS)]
+            if (weekday == null) {
+                diagnostics += warning(IcsCodes.WEEK, "无法识别的星期: " + token, location(index))
+            } else if (weekday !in days) {
+                days += weekday
+            }
+        }
+        return days
     }
 
     /* 只取年月日,时区偏移不参与换算 */
@@ -211,6 +230,19 @@ object IcsParser {
     private const val TIME_LENGTH: Int = 6
 
     private const val MINUTES_PER_HOUR: Int = 60
+
+    /* 星期缩写,与 java.time 的 1 至 7 对应 */
+    private const val WEEKDAY_CHARS: Int = 2
+
+    private val WEEKDAYS: Map<String, Int> = mapOf(
+        "MO" to 1,
+        "TU" to 2,
+        "WE" to 3,
+        "TH" to 4,
+        "FR" to 5,
+        "SA" to 6,
+        "SU" to 7,
+    )
 
     private data class IcsProperty(val name: String, val value: String)
 

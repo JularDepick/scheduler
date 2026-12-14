@@ -99,21 +99,29 @@ object IcsMapper {
             val teacher = teacherOf(event)
             val sections = sectionsOf(event.description)
             val rule = event.rule
-            mapped += MappedEvent(
-                line = event.line,
-                name = name,
-                date = start.date,
-                weekday = WeekMath.weekdayOf(start.date),
-                startMinute = startMinute,
-                endMinute = endMinute,
-                sectionStart = sections?.first,
-                sectionEnd = sections?.second,
-                location = place,
-                teacher = teacher,
-                interval = rule?.interval,
-                until = rule?.until,
-                count = rule?.count,
-            )
+            /* BYDAY 给出多个星期时逐个展开,每个星期一条课次;缺省沿用起始日的星期 */
+            val weekdays = rule?.byDay?.takeIf { it.isNotEmpty() }
+                ?: listOf(WeekMath.weekdayOf(start.date))
+            val monday = WeekMath.startOfWeek(start.date)
+            weekdays.forEach { weekday ->
+                val date = monday.plusDays((weekday - 1).toLong())
+                mapped += MappedEvent(
+                    line = event.line,
+                    name = name,
+                    /* 起始日之前的星期顺延一周,与首次发生不早于 DTSTART 一致 */
+                    date = if (date.isBefore(start.date)) date.plusWeeks(1) else date,
+                    weekday = weekday,
+                    startMinute = startMinute,
+                    endMinute = endMinute,
+                    sectionStart = sections?.first,
+                    sectionEnd = sections?.second,
+                    location = place,
+                    teacher = teacher,
+                    interval = rule?.interval,
+                    until = rule?.until,
+                    count = rule?.count,
+                )
+            }
         }
         return mapped
     }
@@ -136,16 +144,27 @@ object IcsMapper {
 
     /* 首段为地点,其余为教师;地点缺失时回落到描述的第二行 */
     private fun locationOf(event: IcsEvent): String {
-        val parts = event.location.split(WHITESPACE).filter { it.isNotBlank() }
+        val text = event.location.trim()
+        /* 新版导出把教师单独写进描述,此时地点整段即为地点,不再按空格切分 */
+        if (teacherFromDescription(event) != null) return text
+        val parts = text.split(WHITESPACE).filter { it.isNotBlank() }
         if (parts.isNotEmpty()) return parts.first()
         return descriptionLines(event).getOrNull(1) ?: ""
     }
 
     private fun teacherOf(event: IcsEvent): String {
-        val parts = event.location.split(WHITESPACE).filter { it.isNotBlank() }
+        teacherFromDescription(event)?.let { return it }
+        val parts = event.location.trim().split(WHITESPACE).filter { it.isNotBlank() }
         if (parts.size > 1) return parts.drop(1).joinToString(" ")
         return descriptionLines(event).drop(2).joinToString(" ")
     }
+
+    /* 教师单独写成描述里的一行,避免含空格的地点被切开 */
+    private fun teacherFromDescription(event: IcsEvent): String? =
+        descriptionLines(event)
+            .firstOrNull { it.startsWith(TEACHER_PREFIX) }
+            ?.removePrefix(TEACHER_PREFIX)
+            ?.trim()
 
     private fun descriptionLines(event: IcsEvent): List<String> =
         event.description.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
@@ -247,7 +266,15 @@ object IcsMapper {
     ): WeekPlan {
         val startWeek = WeekMath.weekOf(event.date, startEpochDay).coerceAtLeast(Timetable.MIN_TOTAL_WEEKS)
         val interval = (event.interval ?: 1).coerceAtLeast(1)
-        var endWeek = event.until?.let { WeekMath.weekOf(it, startEpochDay) } ?: startWeek
+        var endWeek = when {
+            event.until != null -> WeekMath.weekOf(event.until, startEpochDay)
+            event.count != null -> startWeek + (event.count - 1) * interval
+            else -> {
+                /* 既无截止日也无次数时按整学期展开,否则整张课表会被压成一两周 */
+                diagnostics += warning(IcsCodes.WEEK, "重复规则没有截止日,已按整学期展开", location(event))
+                startWeek + Timetable.DEFAULT_TOTAL_WEEKS - 1
+            }
+        }
         if (endWeek < startWeek) {
             diagnostics += warning(IcsCodes.WEEK, "截止日早于起始日,已按单周处理", location(event))
             endWeek = startWeek
@@ -344,6 +371,9 @@ object IcsMapper {
     private const val DEFAULT_DURATION: Int = 45
 
     private const val DEFAULT_GAP: Int = 10
+
+    /* 描述里标记教师行的前缀,与导出端保持一致 */
+    private const val TEACHER_PREFIX: String = "教师:"
 
     private data class MappedEvent(
         val line: Int,

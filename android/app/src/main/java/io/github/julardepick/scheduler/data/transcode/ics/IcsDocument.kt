@@ -27,6 +27,8 @@ data class IcsRule(
     val interval: Int = 1,
     val until: LocalDate? = null,
     val count: Int? = null,
+    /* 每周重复的星期集合,1 为周一;为空表示沿用起始日的星期 */
+    val byDay: List<Int> = emptyList(),
 )
 
 /* 单个课程事件,line 为展开后的行号,用于定位问题 */

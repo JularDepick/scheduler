@@ -43,6 +43,9 @@ object IcsWriter {
 
     private const val SECONDS_PER_MINUTE: Int = 60
 
+    /* 描述里教师行的前缀,与导入端保持一致 */
+    private const val TEACHER_PREFIX: String = "教师:"
+
     /* 组装完整日历文本,时区取导出环境;固定偏移时区改写为 UTC 时间 */
     fun write(
         data: AppData,
@@ -130,11 +133,9 @@ object IcsWriter {
         lines += dateTimeProperty("DTSTART", date, range.first, zone)
         lines += dateTimeProperty("DTEND", date, range.second, zone)
         lines += "SUMMARY:" + escape(course.name)
-        val location = listOf(session.location, teacherOf(course, session))
-            .filter { it.isNotEmpty() }
-            .joinToString(" ")
+        val location = session.location.trim()
         if (location.isNotEmpty()) lines += "LOCATION:" + escape(location)
-        lines += "DESCRIPTION:" + escape(sectionText(session))
+        lines += "DESCRIPTION:" + escape(descriptionText(course, session))
         if (rule != null) lines += "RRULE:" + rule
         lines += "END:VEVENT"
         return lines
@@ -204,6 +205,13 @@ object IcsWriter {
 
     private fun sectionText(session: Session): String =
         "第" + session.startSection + " - " + session.endSection + "节"
+
+    /* 描述首行为节次,教师另起一行并带前缀,导入端据此与含空格的地点区分 */
+    private fun descriptionText(course: Course, session: Session): String {
+        val teacher = teacherOf(course, session).trim()
+        val section = sectionText(session)
+        return if (teacher.isEmpty()) section else section + "\n" + TEACHER_PREFIX + " " + teacher
+    }
 
     /* 区域时区写本地墙钟并附 TZID,固定偏移时区写 UTC 时间 */
     private fun dateTimeProperty(name: String, date: LocalDate, minute: Int, zone: ZoneId): String {

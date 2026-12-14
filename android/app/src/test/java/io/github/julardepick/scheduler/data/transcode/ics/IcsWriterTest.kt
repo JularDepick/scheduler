@@ -45,8 +45,8 @@ class IcsWriterTest {
         assertEquals(1, occurrences(text, "RRULE:FREQ=WEEKLY;INTERVAL=1;UNTIL=20261221T000000Z"))
         assertTrue(text.contains("DTSTART;TZID=Asia/Shanghai:20260907T080000"))
         assertTrue(text.contains("DTEND;TZID=Asia/Shanghai:20260907T094000"))
-        assertTrue(text.contains("LOCATION:A101 张老师"))
-        assertTrue(text.contains("DESCRIPTION:第1 - 2节"))
+        assertTrue(text.contains("LOCATION:A101"))
+        assertTrue(text.contains("DESCRIPTION:第1 - 2节\\n教师: 张老师"))
     }
 
     @Test
@@ -55,7 +55,8 @@ class IcsWriterTest {
 
         assertEquals(1, occurrences(text, "RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20261223T020000Z"))
         assertTrue(text.contains("DTSTART;TZID=Asia/Shanghai:20260916T100000"))
-        assertTrue(text.contains("LOCATION:B203 李老师"))
+        assertTrue(text.contains("LOCATION:B203"))
+        assertTrue(text.contains("教师: 李老师"))
     }
 
     @Test

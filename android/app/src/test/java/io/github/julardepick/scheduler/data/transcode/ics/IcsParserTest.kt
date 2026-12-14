@@ -106,6 +106,49 @@ class IcsParserTest {
         assertEquals("王老师", weekly.teacher)
     }
 
+    @Test
+    fun byDayIsParsedIntoWeekdays() {
+        val document = IcsParser.parse(calendarWith("FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=20261231T000000Z"))
+
+        assertEquals(listOf(1, 3, 5), document.events.single().rule?.byDay)
+    }
+
+    @Test
+    fun byDayExpandsToOneSessionPerWeekday() {
+        val data = IcsMapper.toDraft(
+            IcsParser.parse(calendarWith("FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20260930T000000Z")),
+            mutableListOf(),
+        )
+
+        assertNotNull(data)
+        assertEquals(setOf(1, 3), data!!.sessions.map { it.weekday }.toSet())
+    }
+
+    @Test
+    fun ruleWithoutUntilKeepsWholeSemester() {
+        val data = IcsMapper.toDraft(
+            IcsParser.parse(calendarWith("FREQ=WEEKLY")),
+            mutableListOf(),
+        )
+
+        assertEquals(20, data!!.timetables.single().totalWeeks)
+    }
+
+    /* 最小可解析日历,事件落在 2026-09-07 周一上午 */
+    private fun calendarWith(rule: String): String = listOf(
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "BEGIN:VEVENT",
+        "SUMMARY:高等数学",
+        "DTSTART:20260907T080000",
+        "DTEND:20260907T094000",
+        "LOCATION:A101",
+        "DESCRIPTION:第1 - 2节",
+        "RRULE:" + rule,
+        "END:VEVENT",
+        "END:VCALENDAR",
+    ).joinToString("\n")
+
     private fun readResource(path: String): String {
         val stream = javaClass.getResourceAsStream(path)
         requireNotNull(stream) { "缺少资源 " + path }
