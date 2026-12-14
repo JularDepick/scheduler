@@ -24,6 +24,10 @@ object TimeFormat {
     /* 月日 */
     fun monthDay(value: LocalDate): String = value.format(monthDayFormatter)
 
+    /* 中文月日,如 12月14日 */
+    fun monthDayLabel(value: LocalDate): String =
+        value.monthValue.toString() + "月" + value.dayOfMonth + "日"
+
     /* 星期全称 */
     fun weekDay(value: LocalDate): String = value.format(weekDayFormatter)
 

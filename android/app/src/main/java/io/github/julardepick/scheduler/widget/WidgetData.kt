@@ -2,8 +2,7 @@ package io.github.julardepick.scheduler.widget
 
 import io.github.julardepick.scheduler.data.model.AppData
 import io.github.julardepick.scheduler.data.model.Timetable
-import io.github.julardepick.scheduler.domain.ScheduleClock
-import io.github.julardepick.scheduler.domain.TimetableQuery
+import io.github.julardepick.scheduler.domain.DayScheduleQuery
 import io.github.julardepick.scheduler.domain.WeekMath
 import java.time.Clock
 import java.time.LocalDate
@@ -32,7 +31,7 @@ sealed interface WidgetState {
     ) : WidgetState
 }
 
-/* 只读取数与今日课次计算,周次与时刻一律经 WeekMath 与 ScheduleClock 求得 */
+/* 只读取数与今日课次计算,按日取数复用 DayScheduleQuery */
 object WidgetData {
 
     /* 单次最多展示的课次条数 */
@@ -46,10 +45,21 @@ object WidgetData {
     ): WidgetState {
         if (!loaded) return WidgetState.Pending
         val date = WeekMath.today(clock)
-        val timetable = activeTimetable(data) ?: return WidgetState.OutOfTerm(date)
-        val week = WeekMath.weekOf(timetable, date)
-        if (!WeekMath.isWeekInRange(timetable, week)) return WidgetState.OutOfTerm(date)
-        return WidgetState.Today(date, week, entriesOf(data, timetable, week, date))
+        val schedule = DayScheduleQuery.of(data, data.activeTimetableId, date)
+        if (!schedule.inTerm) return WidgetState.OutOfTerm(date)
+        val week = schedule.week ?: return WidgetState.OutOfTerm(date)
+        val entries = schedule.classes.map { item ->
+            WidgetEntry(
+                sessionId = item.session.id,
+                courseId = item.course.id,
+                name = item.course.displayName,
+                location = item.session.location,
+                colorKey = item.course.colorKey,
+                startMinute = item.span.startMinute,
+                endMinute = item.span.endMinute,
+            )
+        }
+        return WidgetState.Today(date, week, entries)
     }
 
     /* 下一个尚未结束的课次,小尺寸只展示它 */
@@ -60,34 +70,6 @@ object WidgetData {
     fun minuteOfDay(clock: Clock = Clock.systemDefaultZone()): Int {
         val time = clock.instant().atZone(clock.zone).toLocalTime()
         return time.hour * MINUTES_PER_HOUR + time.minute
-    }
-
-    private fun activeTimetable(data: AppData): Timetable? =
-        data.timetables.firstOrNull { it.id == data.activeTimetableId } ?: data.timetables.firstOrNull()
-
-    /* 当天课次按起始时刻排序,课程已删除的课次不出现在组件里 */
-    private fun entriesOf(
-        data: AppData,
-        timetable: Timetable,
-        week: Int,
-        date: LocalDate,
-    ): List<WidgetEntry> {
-        val sessions = TimetableQuery.sessionsOfWeek(data, timetable.id, week)
-        val sessionsById = sessions.associateBy { it.id }
-        val coursesById = TimetableQuery.coursesOf(data, timetable.id).associateBy { it.id }
-        return ScheduleClock.spansOfDay(timetable, sessions, date.toEpochDay()).mapNotNull { span ->
-            val session = sessionsById[span.sessionId] ?: return@mapNotNull null
-            val course = coursesById[span.courseId] ?: return@mapNotNull null
-            WidgetEntry(
-                sessionId = span.sessionId,
-                courseId = course.id,
-                name = course.displayName,
-                location = session.location,
-                colorKey = course.colorKey,
-                startMinute = span.startMinute,
-                endMinute = span.endMinute,
-            )
-        }
     }
 
     private const val MINUTES_PER_HOUR: Int = 60
