@@ -8,20 +8,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /*
- * 字号阶梯五档 28 / 22 / 17 / 15 / 12,行高按 1.25 至 1.4 倍配套。
- * 正文下限 12sp,不再保留 10sp 与 11sp 档;同档内靠字重与颜色区分主次。
+ * 字号阶梯: 32 / 26 / 20 / 16 / 13 / 12,行高与中文阅读节奏配套。
+ * 正文 16sp 保证列表与表单的阅读舒适度,最小字号保持 12sp。
  */
 @Immutable
 data class AppTypography(
-    /* 页面主数字与周次大字,28sp,行高 36sp */
+    /* 页面主数字与日期大字,32sp,行高 40sp */
     val display: TextStyle,
-    /* 页面标题,22sp,行高 28sp */
+    /* 页面标题,26sp,行高 32sp */
     val title: TextStyle,
-    /* 分区标题、顶部栏与对话框标题,17sp,行高 22sp */
+    /* 分区标题、顶部栏与对话框标题,20sp,行高 26sp */
     val heading: TextStyle,
-    /* 正文、列表主信息与表单内容,15sp,行高 20sp */
+    /* 正文、列表主信息与表单内容,16sp,行高 24sp */
     val body: TextStyle,
-    /* 按钮、表头与导航标签,12sp Medium,行高 16sp */
+    /* 按钮、表头与导航标签,13sp Medium,行高 18sp */
     val label: TextStyle,
     /* 辅助信息,12sp Normal,行高 16sp */
     val caption: TextStyle,
@@ -37,33 +37,35 @@ private const val TABULAR_FIGURES = "tnum"
 val DefaultAppTypography: AppTypography = AppTypography(
     display = TextStyle(
         fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp,
-        lineHeight = 36.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.4).sp,
     ),
     title = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.2).sp,
     ),
     heading = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp,
-        lineHeight = 22.sp,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
     ),
     body = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
     ),
     label = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
     ),
     caption = TextStyle(
         fontFamily = FontFamily.Default,

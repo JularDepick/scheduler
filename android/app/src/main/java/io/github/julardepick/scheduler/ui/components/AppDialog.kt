@@ -20,6 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -30,12 +32,13 @@ import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Radii
+import io.github.julardepick.scheduler.ui.theme.Shadows
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 
 /*
- * 自绘对话框容器。圆角取浮层档 14dp,1dp 描边,无高程与阴影;
- * 标题 17sp,内容区可滚动,动作区贴底等宽排列,输入法弹出时整体上移。
+ * 自绘对话框容器。圆角取浮层档 28dp,白色卡片面配轻阴影;
+ * 标题 20sp,内容区可滚动,动作区等宽排列,输入法弹出时整体上移。
  */
 @Composable
 fun AppDialog(
@@ -73,7 +76,9 @@ fun AppDialog(
                 modifier = modifier
                     .widthIn(max = MAX_DIALOG_WIDTH)
                     .fillMaxWidth()
-                    .background(colors.surface, shape)
+                    .shadow(Shadows.dialog, shape, clip = false)
+                    .clip(shape)
+                    .background(colors.panel)
                     .border(StrokeWidth.hairline, colors.outlineVariant, shape)
                     .semantics { paneTitle = title },
             ) {
@@ -85,7 +90,7 @@ fun AppDialog(
                         start = TITLE_PADDING,
                         end = TITLE_PADDING,
                         top = TITLE_PADDING,
-                        bottom = Spacing.sm,
+                        bottom = Spacing.md,
                     ),
                 )
                 Column(
@@ -94,14 +99,14 @@ fun AppDialog(
                         .heightIn(max = contentMax)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = TITLE_PADDING),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                     content = content,
                 )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(ACTION_PADDING),
-                    horizontalArrangement = Arrangement.spacedBy(Control.actionGap),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
                     AppButton(
                         label = dismissLabel,
@@ -135,8 +140,8 @@ fun AppDialog(
 private const val DISMISS_LABEL = "取消"
 
 /* 标题与动作区内边距 */
-private val TITLE_PADDING = 20.dp
-private val ACTION_PADDING = 16.dp
+private val TITLE_PADDING = 24.dp
+private val ACTION_PADDING = 20.dp
 
 /* 对话框最大宽度,平板与横屏不再铺满 */
 private val MAX_DIALOG_WIDTH = 480.dp

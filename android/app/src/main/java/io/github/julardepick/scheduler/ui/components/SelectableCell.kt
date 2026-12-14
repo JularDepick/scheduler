@@ -2,6 +2,8 @@ package io.github.julardepick.scheduler.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
@@ -10,16 +12,19 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
+import io.github.julardepick.scheduler.ui.theme.Motion
 
 /*
  * 点选单元,用于周次与节次这类密集多选网格。
@@ -38,11 +43,15 @@ fun SelectableCell(
     val shape = RoundedCornerShape(Radii.control)
     val interaction = remember { MutableInteractionSource() }
     val pressedColor = rememberPressedColor(interaction)
-    val container = when {
-        !enabled -> colors.surfaceVariant
-        selected -> colors.accentToday
-        else -> colors.surface
-    }
+    val container by animateColorAsState(
+        targetValue = when {
+            !enabled -> colors.surfaceVariant
+            selected -> colors.accentToday
+            else -> colors.surfaceVariant
+        },
+        animationSpec = tween(durationMillis = Motion.SEGMENT_MILLIS),
+        label = "cellContainer",
+    )
     val content = when {
         !enabled -> colors.onSurfaceVariant
         selected -> colors.onAccent
@@ -72,7 +81,7 @@ fun SelectableCell(
         ) {
             Text(
                 text = label,
-                style = typography.label,
+                style = typography.label.copy(fontWeight = FontWeight.SemiBold),
                 color = content,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

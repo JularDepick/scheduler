@@ -20,8 +20,8 @@ import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Spacing
 
 /*
- * 自绘顶部栏。标题带 40dp,整条命中区 48dp;
- * 标题 17sp 加粗一次,右侧动作为 48dp 命中区的图标按钮。
+ * 自绘顶部栏。整条高 56dp,标题 20sp;
+ * 返回键带浅底,右侧动作为 48dp 命中区的按钮。
  */
 @Composable
 fun AppTopBar(
@@ -46,6 +46,7 @@ fun AppTopBar(
                 contentDescription = backLabel,
                 onClick = onBack,
                 tint = colors.onSurface,
+                tonal = true,
             )
         }
         Text(

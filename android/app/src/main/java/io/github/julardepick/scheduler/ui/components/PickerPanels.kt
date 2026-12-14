@@ -36,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
@@ -56,12 +58,13 @@ import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Radii
+import io.github.julardepick.scheduler.ui.theme.Shadows
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 import java.time.LocalDate
 
 /*
- * 自绘选择面板。贴底面板承载日期与时间选择,圆角取浮层档,无高程;
+ * 自绘选择面板。贴底面板承载日期与时间选择,圆角取浮层档,上沿带轻阴影;
  * 标题与动作条固定,中间内容可滚动,输入法弹出时整体上移。
  */
 @Composable
@@ -89,7 +92,9 @@ private fun PickerPanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.surface, shape)
+                    .shadow(Shadows.dialog, shape, clip = false)
+                    .clip(shape)
+                    .background(colors.panel, shape)
                     .border(StrokeWidth.hairline, colors.outlineVariant, shape)
                     .navigationBarsPadding()
                     .semantics { paneTitle = title },

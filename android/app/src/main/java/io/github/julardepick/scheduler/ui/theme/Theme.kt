@@ -17,20 +17,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import io.github.julardepick.scheduler.data.model.GridDensity
 
-/* 深色配色,页面底与分组面相差约 5 个明度档,靠描边区分层次 */
+/* 深色配色,页面底与卡片面保留层次,靠面差与浅描边区分 */
 private val DarkColorScheme = darkColorScheme(
     primary = PrimaryDark,
-    onPrimary = Color(0xFF0A1D3D),
-    primaryContainer = Color(0xFF23406B),
-    onPrimaryContainer = Color(0xFFD8E3FF),
+    onPrimary = Color(0xFF1A2358),
+    primaryContainer = Color(0xFF303A86),
+    onPrimaryContainer = Color(0xFFDDE1FF),
     secondary = SecondaryDark,
-    onSecondary = Color(0xFF1F2B33),
-    secondaryContainer = Color(0xFF2A343B),
-    onSecondaryContainer = Color(0xFFDCE6EE),
+    onSecondary = Color(0xFF1A2238),
+    secondaryContainer = Color(0xFF323A52),
+    onSecondaryContainer = Color(0xFFDDE4FA),
     tertiary = TertiaryDark,
-    onTertiary = Color(0xFF3E2530),
-    tertiaryContainer = Color(0xFF4A3038),
-    onTertiaryContainer = Color(0xFFF7DDE3),
+    onTertiary = Color(0xFF4A1530),
+    tertiaryContainer = Color(0xFF6D2E53),
+    onTertiaryContainer = Color(0xFFFAD9EA),
     background = SurfaceDark,
     onBackground = OnSurfaceDark,
     surface = SurfaceDark,
@@ -38,15 +38,15 @@ private val DarkColorScheme = darkColorScheme(
     surfaceVariant = GroupDark,
     onSurfaceVariant = OnSurfaceVariantDark,
     surfaceTint = PrimaryDark,
-    surfaceBright = Color(0xFF232830),
-    surfaceDim = Color(0xFF0E1013),
+    surfaceBright = Color(0xFF343A4A),
+    surfaceDim = Color(0xFF0B0D13),
     surfaceContainerLowest = SurfaceContainerLowestDark,
     surfaceContainerLow = SurfaceContainerLowDark,
     surfaceContainer = SurfaceContainerDark,
     surfaceContainerHigh = SurfaceContainerHighDark,
     surfaceContainerHighest = SurfaceContainerHighestDark,
     inverseSurface = OnSurfaceDark,
-    inverseOnSurface = Color(0xFF1B1E22),
+    inverseOnSurface = Color(0xFF1A1C22),
     outline = OutlineDark,
     outlineVariant = OutlineVariantDark,
     error = DangerDark,
@@ -55,20 +55,20 @@ private val DarkColorScheme = darkColorScheme(
     onErrorContainer = Color(0xFFF9DEDC),
 )
 
-/* 亮色配色,近白底加极浅灰分组面,低对比但保留层级 */
+/* 亮色配色,近白底加白色卡片面,低对比但层次清楚 */
 private val LightColorScheme = lightColorScheme(
     primary = PrimaryLight,
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDCE5F7),
-    onPrimaryContainer = Color(0xFF0A1F45),
+    primaryContainer = Color(0xFFDFE3FF),
+    onPrimaryContainer = Color(0xFF0B1850),
     secondary = SecondaryLight,
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE4E9EE),
-    onSecondaryContainer = Color(0xFF12191F),
+    secondaryContainer = Color(0xFFE1E5F7),
+    onSecondaryContainer = Color(0xFF141A30),
     tertiary = TertiaryLight,
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFF6E1E5),
-    onTertiaryContainer = Color(0xFF2C141B),
+    tertiaryContainer = Color(0xFFFAD9EA),
+    onTertiaryContainer = Color(0xFF3C0B25),
     background = SurfaceLight,
     onBackground = OnSurfaceLight,
     surface = SurfaceLight,
@@ -77,14 +77,14 @@ private val LightColorScheme = lightColorScheme(
     onSurfaceVariant = OnSurfaceVariantLight,
     surfaceTint = PrimaryLight,
     surfaceBright = Color(0xFFFFFFFF),
-    surfaceDim = Color(0xFFE8EAED),
+    surfaceDim = Color(0xFFE5E7F0),
     surfaceContainerLowest = SurfaceContainerLowestLight,
     surfaceContainerLow = SurfaceContainerLowLight,
     surfaceContainer = SurfaceContainerLight,
     surfaceContainerHigh = SurfaceContainerHighLight,
     surfaceContainerHighest = SurfaceContainerHighestLight,
-    inverseSurface = Color(0xFF1B1E22),
-    inverseOnSurface = Color(0xFFF2F3F5),
+    inverseSurface = Color(0xFF2B2D36),
+    inverseOnSurface = Color(0xFFF1F2F8),
     outline = OutlineLight,
     outlineVariant = OutlineVariantLight,
     error = DangerLight,
@@ -93,7 +93,7 @@ private val LightColorScheme = lightColorScheme(
     onErrorContainer = Color(0xFF410002),
 )
 
-/* 动态取色只替换主色系,页面底、分组面与描边仍取固定基调 */
+/* 动态取色只替换主色系,页面底、卡片面与描边仍取固定基调 */
 private fun ColorScheme.withBaseNeutrals(darkTheme: Boolean): ColorScheme = if (darkTheme) {
     copy(
         surface = SurfaceDark,

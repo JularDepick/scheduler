@@ -13,23 +13,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Radii
+import io.github.julardepick.scheduler.ui.theme.Shadows
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 
 /*
- * 面板容器。圆角 10dp,面比页面底深一档,1dp 描边;
- * 不使用高程与阴影,层次只由面差与描边表达。
+ * 面板容器。圆角 20dp,面比页面底高一档,1dp 浅描边加轻阴影;
+ * 阴影只用于把卡片从页面底上托起,不叠加过重的高程。
  */
 @Composable
 fun AppPanel(
     modifier: Modifier = Modifier,
     padding: Dp = Control.panelPadding,
     bordered: Boolean = true,
+    elevation: Dp = Shadows.card,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalSemanticColors.current
@@ -37,6 +40,7 @@ fun AppPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .shadow(elevation, shape, clip = false)
             .clip(shape)
             .background(colors.panel)
             .then(

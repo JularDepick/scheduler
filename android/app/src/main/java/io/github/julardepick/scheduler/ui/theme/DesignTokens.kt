@@ -25,17 +25,28 @@ object Spacing {
 }
 
 /*
- * 圆角三档: 控件 6dp、面 10dp、浮层 14dp。
- * 面板与文本输入框同取 10dp,层次由描边与面差表达,不用高程与阴影。
+ * 圆角四档: 控件 12dp、卡片 20dp、浮层 28dp、面板标题区 26dp。
+ * 层次由面差、浅描边与轻阴影共同表达。
  */
 object Radii {
     /* 按钮、胶囊、分段选择与课程块 */
-    val control = 6.dp
+    val control = 12.dp
     /* 面板、卡片与文本输入框 */
-    val panel = 10.dp
+    val panel = 20.dp
     /* 对话框与底部弹层 */
-    val overlay = 14.dp
+    val overlay = 28.dp
+    /* 页面主视觉卡片 */
+    val hero = 26.dp
+    /* 完整胶囊 */
+    val pill = 100.dp
 
+}
+
+/* 阴影档位,只作用于卡片、浮层与底部导航 */
+object Shadows {
+    val card = 1.dp
+    val floating = 6.dp
+    val dialog = 18.dp
 }
 
 /* 描边宽度,1dp 表达层次,1.5dp 表达焦点,2dp 表达当前态 */
@@ -53,46 +64,46 @@ object Control {
     /* 命中区下限 */
     val touchTarget = 48.dp
     /* 文本输入框,含底部下划线 */
-    val fieldHeight = 44.dp
+    val fieldHeight = 52.dp
     val fieldUnderline = 1.dp
     val fieldUnderlineFocused = 2.dp
     /* 按钮 */
-    val buttonHeight = 44.dp
-    val buttonPaddingH = 12.dp
+    val buttonHeight = 48.dp
+    val buttonPaddingH = 16.dp
     /* 图标视觉尺寸 */
     val iconSize = 24.dp
     /* 顶部栏,标题带 40dp,整条命中区 48dp */
     val topBarTitleBand = 40.dp
-    val topBarHeight = 48.dp
+    val topBarHeight = 56.dp
     /* 列表行 */
-    val rowHeight = 48.dp
+    val rowHeight = 56.dp
     /* 宽屏下列表与表单的内容上限, 超出后居中留白 */
-    val contentMaxWidth = 720.dp
-    val rowPaddingV = 8.dp
+    val contentMaxWidth = 960.dp
+    val rowPaddingV = 12.dp
     /* 同排动作间距,破坏性动作与相邻动作再加宽 */
     val actionGap = 8.dp
     val destructiveGap = 12.dp
     /* 开关轨道与滑块,轨道 44x24,滑块 20 */
-    val switchWidth = 44.dp
-    val switchHeight = 24.dp
-    val switchThumb = 20.dp
-    val switchInset = 2.dp
+    val switchWidth = 48.dp
+    val switchHeight = 28.dp
+    val switchThumb = 22.dp
+    val switchInset = 3.dp
     /* 分段选择,视觉 32dp 高,命中 48dp */
-    val segmentHeight = 32.dp
-    val segmentMinWidth = 44.dp
+    val segmentHeight = 40.dp
+    val segmentMinWidth = 48.dp
     val segmentPaddingH = 12.dp
     /* 对话框 */
     val dialogActionHeight = 48.dp
     val dialogMaxWidthRatio = 0.92f
     val dialogMaxHeightRatio = 0.88f
     /* 提示条 */
-    val messageBarHeight = 44.dp
+    val messageBarHeight = 48.dp
     /* 周次与节次点选,视觉 40dp,命中 48dp,间距 4dp 时六列铺满 360dp */
     val gridCell = 48.dp
-    val gridCellVisual = 40.dp
+    val gridCellVisual = 42.dp
     val gridCellGap = 4.dp
     /* 面板内边距 */
-    val panelPadding = 16.dp
+    val panelPadding = 20.dp
 }
 
 /* 动效时长,按下最短,开关与分段次之,提示条最长 */
@@ -101,6 +112,7 @@ object Motion {
     const val TOGGLE_MILLIS = 180
     const val SEGMENT_MILLIS = 160
     const val MESSAGE_IN_MILLIS = 120
+    const val SCREEN_MILLIS = 180
     const val MESSAGE_HOLD_MILLIS = 4000L
     /* 带撤销动作的提示停留更久,给用户留出反悔时间 */
     const val MESSAGE_UNDO_HOLD_MILLIS = 6000L

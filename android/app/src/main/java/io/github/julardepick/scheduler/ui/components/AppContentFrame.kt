@@ -35,4 +35,4 @@ fun AppContentFrame(
 }
 
 /* 宽屏下的内容上限,窄屏不受影响 */
-private val CONTENT_MAX_WIDTH = 720.dp
+private val CONTENT_MAX_WIDTH = 960.dp

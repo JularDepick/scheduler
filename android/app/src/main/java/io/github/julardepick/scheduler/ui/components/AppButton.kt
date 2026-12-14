@@ -1,7 +1,6 @@
 package io.github.julardepick.scheduler.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -27,12 +26,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Radii
-import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 
 /* 按钮语义,主次与破坏性动作区分底色与描边 */
 enum class AppButtonTone { Primary, Secondary, Danger }
@@ -41,8 +41,8 @@ enum class AppButtonTone { Primary, Secondary, Danger }
 enum class AppTextTone { Neutral, Accent, Danger }
 
 /*
- * 自绘按钮。视觉高 44dp,命中区由外层撑到 48dp;
- * 按下反馈为底色向文字色混合,不使用涟漪与阴影。
+ * 自绘按钮。视觉高 48dp,命中区由外层撑到 48dp;
+ * 主按钮实心强调色,次按钮浅底,破坏性按钮实心危险色,按下时颜色向文字色混合。
  */
 @Composable
 fun AppButton(
@@ -61,12 +61,12 @@ fun AppButton(
     val pressed by interaction.collectIsPressedAsState()
     val baseContainer = when (tone) {
         AppButtonTone.Primary -> colors.accentToday
-        AppButtonTone.Secondary -> colors.surface
+        AppButtonTone.Secondary -> colors.accentContainer
         AppButtonTone.Danger -> colors.danger
     }
     val baseContent = when (tone) {
         AppButtonTone.Primary -> colors.onAccent
-        AppButtonTone.Secondary -> colors.onSurface
+        AppButtonTone.Secondary -> colors.onAccentContainer
         AppButtonTone.Danger -> colors.onDanger
     }
     val container = when {
@@ -94,20 +94,13 @@ fun AppButton(
                 .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .height(Control.buttonHeight)
                 .background(container, shape)
-                .then(
-                    if (tone == AppButtonTone.Secondary) {
-                        Modifier.border(StrokeWidth.hairline, colors.outlineVariant, shape)
-                    } else {
-                        Modifier
-                    },
-                )
                 .padding(horizontal = Control.buttonPaddingH),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = label,
-                style = typography.label,
+                style = typography.label.copy(fontSize = BUTTON_TEXT_SIZE, fontWeight = FontWeight.SemiBold),
                 color = content,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -154,7 +147,7 @@ fun AppTextButton(
     ) {
         Text(
             text = label,
-            style = typography.label,
+            style = typography.label.copy(fontSize = TEXT_BUTTON_SIZE, fontWeight = FontWeight.SemiBold),
             color = tint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -162,7 +155,7 @@ fun AppTextButton(
     }
 }
 
-/* 图标按钮,命中区固定 48dp,图标视觉 24dp */
+/* 图标按钮,命中区固定 48dp,图标视觉 24dp;tonal 为真时带浅色底 */
 @Composable
 fun AppIconButton(
     icon: ImageVector,
@@ -172,15 +165,21 @@ fun AppIconButton(
     enabled: Boolean = true,
     tint: Color = LocalSemanticColors.current.onSurfaceVariant,
     onClickLabel: String? = null,
+    tonal: Boolean = false,
 ) {
     val colors = LocalSemanticColors.current
     val shape = RoundedCornerShape(Radii.control)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val background = when {
+        pressed && enabled -> colors.pressed
+        tonal -> colors.surfaceVariant
+        else -> Color.Transparent
+    }
     Box(
         modifier = modifier
             .size(Control.touchTarget)
-            .background(if (pressed && enabled) colors.pressed else Color.Transparent, shape)
+            .background(background, shape)
             /* 描述挂在整个命中区上, 读屏聚焦到 48dp 按钮而不是里面的 24dp 图标 */
             .semantics(mergeDescendants = true) {
                 this.contentDescription = contentDescription
@@ -205,7 +204,11 @@ fun AppIconButton(
 }
 
 /* 按下时底色向文字色混合的比例 */
-private const val PRESSED_CONTENT_MIX = 0.1f
+private const val PRESSED_CONTENT_MIX = 0.12f
 
 /* 禁用态不透明度 */
 private const val DISABLED_ALPHA = 0.38f
+
+/* 按钮与文字按钮字号 */
+private val BUTTON_TEXT_SIZE = 14.sp
+private val TEXT_BUTTON_SIZE = 14.sp

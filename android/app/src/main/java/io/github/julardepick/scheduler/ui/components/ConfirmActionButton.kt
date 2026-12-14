@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.julardepick.scheduler.ui.theme.Control
@@ -58,7 +59,7 @@ fun ConfirmActionButton(
     val shape = RoundedCornerShape(Radii.control)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val tint = if (armed) colors.danger else colors.onSurfaceVariant
+    val tint = if (armed) colors.onDanger else colors.danger
     /* 图标槽只由是否给出图标决定,待确认态不改变槽位,避免行内重排 */
     val shownIcon = if (armed && icon != null) Icons.Default.Check else icon
     val description = if (armed) confirmLabel else label
@@ -83,7 +84,15 @@ fun ConfirmActionButton(
         modifier = modifier
             .heightIn(min = Control.touchTarget)
             .width(buttonWidth)
-            .background(if (pressed) colors.pressed else Color.Transparent, shape)
+            .background(
+                when {
+                    armed && pressed -> colors.danger.copy(alpha = PRESSED_ALPHA)
+                    armed -> colors.danger
+                    pressed -> colors.pressed
+                    else -> Color.Transparent
+                },
+                shape,
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -114,7 +123,7 @@ fun ConfirmActionButton(
             }
             Text(
                 text = description,
-                style = typography.label,
+                style = typography.label.copy(fontWeight = FontWeight.SemiBold),
                 color = tint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -132,3 +141,6 @@ private val ICON_SIZE = 18.dp
 /* 待确认与初始状态的读屏描述 */
 private const val ARMED_STATE = "待确认,再次点击执行"
 private const val IDLE_STATE = "未确认"
+
+/* 待确认按钮按下时的底色不透明度 */
+private const val PRESSED_ALPHA = 0.82f

@@ -7,15 +7,16 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -29,15 +30,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Motion
+import io.github.julardepick.scheduler.ui.theme.Radii
+import io.github.julardepick.scheduler.ui.theme.Shadows
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 import kotlinx.coroutines.CoroutineScope
@@ -132,10 +138,7 @@ val LocalAppMessage = staticCompositionLocalOf<AppMessageHost> {
     error("AppMessageHost 未注入")
 }
 
-/*
- * 自绘提示条。高 44dp,与页面同底色加顶部 1dp 描边,文字 12sp;
- * 动作按钮右对齐,整条从底部滑入,读屏按礼貌级别播报。
- */
+/* 自绘提示条。悬浮圆角卡片,宽屏限制最大宽度,从底部滑入,读屏按礼貌级别播报 */
 @Composable
 fun AppMessageBar(host: AppMessageHost, modifier: Modifier = Modifier) {
     val message = host.current
@@ -143,9 +146,10 @@ fun AppMessageBar(host: AppMessageHost, modifier: Modifier = Modifier) {
     LaunchedEffect(message) {
         if (message != null) shown = message
     }
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.pageHorizontal, vertical = Spacing.sm)) {
         AnimatedVisibility(
             visible = message != null,
+            modifier = Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically(initialOffsetY = { it }) +
                 fadeIn(tween(durationMillis = Motion.MESSAGE_IN_MILLIS)),
             exit = slideOutVertically(targetOffsetY = { it }) +
@@ -159,63 +163,61 @@ fun AppMessageBar(host: AppMessageHost, modifier: Modifier = Modifier) {
     }
 }
 
-/* 提示条内容,危险提示在文字左侧加 2dp 状态条 */
+/* 提示条内容,卡片式浮层;危险提示在文字左侧加状态条 */
 @Composable
 private fun MessageBarContent(message: AppMessage, onDismiss: () -> Unit) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    Column(
+    val shape = RoundedCornerShape(Radii.panel)
+    Row(
         modifier = Modifier
+            .widthIn(max = MAX_MESSAGE_WIDTH)
             .fillMaxWidth()
-            .background(colors.surface)
-            .semantics { liveRegion = LiveRegionMode.Polite },
+            .shadow(Shadows.floating, shape, clip = false)
+            .clip(shape)
+            .background(colors.panel)
+            .border(StrokeWidth.hairline, colors.outlineVariant, shape)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .heightIn(min = Control.messageBarHeight)
+            .padding(start = Spacing.lg, end = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(StrokeWidth.hairline)
-                .background(colors.outlineVariant),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = Control.messageBarHeight)
-                .padding(start = Spacing.pageHorizontal, end = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (message.tone == MessageTone.Danger) {
-                Box(
-                    modifier = Modifier
-                        .width(STATUS_BAR_WIDTH)
-                        .height(STATUS_BAR_HEIGHT)
-                        .background(colors.danger),
-                )
-                Spacer(modifier = Modifier.width(Spacing.sm))
-            }
-            Text(
-                text = message.text,
-                style = typography.caption,
-                color = colors.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+        if (message.tone == MessageTone.Danger) {
+            Box(
+                modifier = Modifier
+                    .width(STATUS_BAR_WIDTH)
+                    .heightIn(min = STATUS_BAR_HEIGHT)
+                    .background(colors.danger, RoundedCornerShape(Radii.pill)),
             )
-            val actionLabel = message.actionLabel
-            val onAction = message.onAction
-            if (actionLabel != null && onAction != null) {
-                AppTextButton(
-                    label = actionLabel,
-                    onClick = {
-                        onAction()
-                        onDismiss()
-                    },
-                    tone = AppTextTone.Accent,
-                )
-            }
+            Spacer(modifier = Modifier.width(Spacing.sm))
+        }
+        Text(
+            text = message.text,
+            style = typography.body.copy(fontSize = MESSAGE_TEXT_SIZE),
+            color = colors.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        val actionLabel = message.actionLabel
+        val onAction = message.onAction
+        if (actionLabel != null && onAction != null) {
+            AppTextButton(
+                label = actionLabel,
+                onClick = {
+                    onAction()
+                    onDismiss()
+                },
+                tone = AppTextTone.Accent,
+            )
         }
     }
 }
 
 /* 状态条尺寸 */
-private val STATUS_BAR_WIDTH = 2.dp
+private val STATUS_BAR_WIDTH = 3.dp
 private val STATUS_BAR_HEIGHT = 20.dp
+
+/* 提示条最大宽度与文字字号 */
+private val MAX_MESSAGE_WIDTH = 560.dp
+private val MESSAGE_TEXT_SIZE = 14.sp
