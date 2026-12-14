@@ -37,6 +37,7 @@ fun SelectableCell(
     val typography = LocalAppTypography.current
     val shape = RoundedCornerShape(Radii.control)
     val interaction = remember { MutableInteractionSource() }
+    val pressedColor = rememberPressedColor(interaction)
     val container = when {
         !enabled -> colors.surfaceVariant
         selected -> colors.accentToday
@@ -65,6 +66,7 @@ fun SelectableCell(
             modifier = Modifier
                 .size(Control.gridCellVisual)
                 .background(container, shape)
+                .background(pressedColor, shape)
                 .border(StrokeWidth.hairline, line, shape),
             contentAlignment = Alignment.Center,
         ) {

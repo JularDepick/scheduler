@@ -16,8 +16,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -32,6 +33,7 @@ import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Spacing
+import kotlinx.coroutines.flow.drop
 
 /*
  * 自绘文本输入。高 44dp,只有底部下划线,标签常驻字段上方,无浮动动画;
@@ -58,7 +60,8 @@ fun TextInput(
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focusState = interaction.collectIsFocusedAsState()
+    val focused = focusState.value
     val invalid = errorText != null
     val lineColor = when {
         invalid -> colors.danger
@@ -68,7 +71,11 @@ fun TextInput(
     val lineWidth = if (focused || invalid) Control.fieldUnderlineFocused else Control.fieldUnderline
     val linePx = with(LocalDensity.current) { lineWidth.toPx() }
 
-    LaunchedEffect(focused) { onFocusChange(focused) }
+    /* 焦点只在真正变化时上报: 首次进入组合不回调,避免页面把「未聚焦」当成「失焦」 */
+    val currentOnFocusChange = rememberUpdatedState(onFocusChange)
+    LaunchedEffect(interaction) {
+        snapshotFlow { focusState.value }.drop(1).collect { currentOnFocusChange.value(it) }
+    }
 
     Column(modifier = modifier) {
         if (label != null) {

@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,7 +58,9 @@ import io.github.julardepick.scheduler.ui.agenda.AgendaScreen
 import io.github.julardepick.scheduler.ui.components.AppDialog
 import io.github.julardepick.scheduler.ui.components.AppMessageBar
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
+import io.github.julardepick.scheduler.ui.components.MessageTone
 import io.github.julardepick.scheduler.ui.components.rememberAppMessageHost
+import io.github.julardepick.scheduler.ui.components.rememberPressedColor
 import io.github.julardepick.scheduler.ui.course.CourseEditScreen
 import io.github.julardepick.scheduler.ui.importing.ImportScreen
 import io.github.julardepick.scheduler.ui.manage.CourseManageScreen
@@ -153,12 +156,30 @@ fun SchedulerApp(
         mutableStateOf<AppRoute>(AppRoute.Tabs)
     }
     var dismissedNotice by remember { mutableStateOf<LoadNotice?>(null) }
-    var dirty by remember { mutableStateOf(false) }
+    /* 未保存标记跨重建保持,旋转后返回仍然会先确认 */
+    var dirty by rememberSaveable { mutableStateOf(false) }
     var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
     val data by repository.data.collectAsState()
     val loadResult by repository.loadResult.collectAsState()
     val notice = remember(loadResult) { loadNoticeOf(loadResult) }
     val metrics = rememberTimetableMetrics(data.settings.density)
+    val writeError by repository.writeError.collectAsState()
+    val readOnly by repository.readOnly.collectAsState()
+
+    /* 落盘失败统一在此报出: 只读态说明原因,其它情况给重试 */
+    LaunchedEffect(writeError, readOnly) {
+        val text = writeError ?: return@LaunchedEffect
+        if (readOnly) {
+            messageHost.show(text = text, tone = MessageTone.Danger)
+        } else {
+            messageHost.show(
+                text = "保存失败: " + text,
+                actionLabel = "重试",
+                onAction = { repository.retryWrite() },
+                tone = MessageTone.Danger,
+            )
+        }
+    }
 
     /* 退出通道把未保存判断留在宿主,页面只声明自己是否有未保存内容 */
     val guard = remember {
@@ -277,11 +298,21 @@ fun SchedulerApp(
                         }
                     }
                 }
+
+                /* 提示条改为覆盖层,不参与测量,出现与消失都不再挤压页面内容 */
+                AppMessageBar(
+                    host = messageHost,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .then(
+                            if (route == AppRoute.Tabs) {
+                                Modifier
+                            } else {
+                                Modifier.navigationBarsPadding()
+                            },
+                        ),
+                )
             }
-            AppMessageBar(
-                host = messageHost,
-                modifier = if (route == AppRoute.Tabs) Modifier else Modifier.navigationBarsPadding(),
-            )
             if (route == AppRoute.Tabs) {
                 AppBottomBar(selectedIndex = tabIndex, onSelect = { tabIndex = it })
             }
@@ -355,12 +386,15 @@ private fun BottomTabItem(
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     val contentColor = if (selected) colors.accentToday else colors.onSurfaceVariant
+    val interaction = remember { MutableInteractionSource() }
+    val pressedColor = rememberPressedColor(interaction)
     Column(
         modifier = modifier
             .heightIn(min = TAB_MIN_HEIGHT)
+            .background(pressedColor)
             .selectable(
                 selected = selected,
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 role = Role.Tab,
                 onClick = onClick,

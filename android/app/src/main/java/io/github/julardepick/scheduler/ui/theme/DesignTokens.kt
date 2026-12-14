@@ -102,6 +102,8 @@ object Motion {
     const val SEGMENT_MILLIS = 160
     const val MESSAGE_IN_MILLIS = 120
     const val MESSAGE_HOLD_MILLIS = 4000L
+    /* 带撤销动作的提示停留更久,给用户留出反悔时间 */
+    const val MESSAGE_UNDO_HOLD_MILLIS = 6000L
 }
 
 /*
@@ -164,6 +166,8 @@ data class TimetableMetrics(
     val blockDetailLines: Int = 0,
     /* 七列时单日列的可读下限 */
     val readableDayColumnWidth: Dp = 56.dp,
+    /* 单日列的绝对下限,屏宽不足时压到这里仍放不下才横向滚动 */
+    val minDayColumnWidth: Dp = 40.dp,
 ) {
     companion object {
         /* 单日列基准,紧凑档用于七列概览,标准与宽松档保证三字可读 */
@@ -174,6 +178,8 @@ data class TimetableMetrics(
         private val SECTION_COLUMN = 36.dp
         /* 块间隙表达网格缝 */
         private val BLOCK_GAP = 2.dp
+        /* 单日列压缩下限,低于此宽度表头文字已放不下 */
+        private val MIN_DAY_COLUMN = 40.dp
         /* 表头上下内边距 */
         private val HEADER_PADDING_V = 4.dp
         /* 列内左右内边距合计 */
@@ -246,6 +252,9 @@ data class TimetableMetrics(
             val dayColumnWidth = digitWidth(typography.caption, DATE_CHARS, scale)
                 .coerceAtLeast(cjkWidth(typography.label, WEEKDAY_CHARS, scale))
                 .coerceAtLeast(baseDay)
+            val minDayColumnWidth = digitWidth(typography.caption, DATE_CHARS, scale)
+                .coerceAtLeast(cjkWidth(typography.label, WEEKDAY_CHARS, scale))
+                .coerceAtLeast(MIN_DAY_COLUMN)
             return TimetableMetrics(
                 sectionHeight = sectionHeight,
                 headerHeight = headerHeight,
@@ -254,6 +263,7 @@ data class TimetableMetrics(
                 blockPadding = padding,
                 sectionColumnWidth = sectionColumnWidth,
                 dayColumnWidth = dayColumnWidth,
+                minDayColumnWidth = minDayColumnWidth,
                 blockGap = BLOCK_GAP,
                 blockCorner = Radii.control,
                 timeTextStyle = typography.numeric,

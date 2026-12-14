@@ -227,6 +227,8 @@ private fun DayCell(
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     val shape = RoundedCornerShape(Radii.control)
+    val interaction = remember { MutableInteractionSource() }
+    val pressedColor = rememberPressedColor(interaction)
     val line = when {
         selected -> colors.accentToday
         today -> colors.accentToday
@@ -236,7 +238,7 @@ private fun DayCell(
         modifier = modifier
             .height(Control.touchTarget)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,
@@ -247,6 +249,7 @@ private fun DayCell(
             modifier = Modifier
                 .size(Control.gridCellVisual)
                 .background(if (selected) colors.accentToday else Color.Transparent, shape)
+                .background(pressedColor, shape)
                 .border(StrokeWidth.hairline, line, shape),
             contentAlignment = Alignment.Center,
         ) {
@@ -363,13 +366,16 @@ fun ChoiceRow(
 ) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressedColor = rememberPressedColor(interaction)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = Control.touchTarget)
             .background(if (selected) colors.todayTint else Color.Transparent)
+            .background(pressedColor)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 role = Role.RadioButton,
                 onClick = onClick,

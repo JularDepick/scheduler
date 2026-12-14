@@ -91,11 +91,13 @@ fun <T> SegmentedControl(
                 val isSelected = option.value == selected
                 val optionEnabled = enabled && option.enabled
                 val interaction = remember(option) { MutableInteractionSource() }
+                val pressedColor = rememberPressedColor(interaction)
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minWidth = Control.segmentMinWidth)
                         .fillMaxHeight()
+                        .background(pressedColor)
                         .selectable(
                             selected = isSelected,
                             interactionSource = interaction,

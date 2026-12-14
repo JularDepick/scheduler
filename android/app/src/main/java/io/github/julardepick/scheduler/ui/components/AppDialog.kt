@@ -121,6 +121,11 @@ fun AppDialog(
                         )
                     }
                 }
+                /* 对话框是独立窗口,主窗口的提示条会被遮住,故在对话框内再挂一份 */
+                AppMessageBar(
+                    host = LocalAppMessage.current,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }

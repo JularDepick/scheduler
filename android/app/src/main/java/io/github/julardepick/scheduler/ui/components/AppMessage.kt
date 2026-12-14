@@ -83,6 +83,17 @@ class AppMessageHost(private val scope: CoroutineScope) {
         present(text = text, actionLabel = actionLabel, onAction = onAction, tone = tone)
     }
 
+    /* 带撤销动作的提示: 停留时长延长,动作文案固定为「撤销」 */
+    fun showUndo(text: String, onUndo: () -> Unit) {
+        present(
+            text = text,
+            actionLabel = UNDO_LABEL,
+            onAction = onUndo,
+            tone = MessageTone.Info,
+            holdMillis = Motion.MESSAGE_UNDO_HOLD_MILLIS,
+        )
+    }
+
     fun dismiss() {
         holdJob?.cancel()
         holdJob = null
@@ -94,16 +105,20 @@ class AppMessageHost(private val scope: CoroutineScope) {
         actionLabel: String?,
         onAction: (() -> Unit)?,
         tone: MessageTone,
+        holdMillis: Long = Motion.MESSAGE_HOLD_MILLIS,
     ) {
         holdJob?.cancel()
         sequence += 1
         current = AppMessage(sequence, text, actionLabel, tone, onAction)
         holdJob = scope.launch {
-            delay(Motion.MESSAGE_HOLD_MILLIS)
+            delay(holdMillis)
             current = null
         }
     }
 }
+
+/* 撤销动作文案 */
+private const val UNDO_LABEL: String = "撤销"
 
 /* 供根容器创建提示宿主 */
 @Composable

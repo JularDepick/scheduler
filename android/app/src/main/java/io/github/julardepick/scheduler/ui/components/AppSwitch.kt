@@ -38,6 +38,7 @@ fun AppSwitch(
 ) {
     val colors = LocalSemanticColors.current
     val interaction = remember { MutableInteractionSource() }
+    val pressedColor = rememberPressedColor(interaction)
     val trackColor by animateColorAsState(
         targetValue = if (checked) colors.accentToday else colors.trackOff,
         animationSpec = tween(durationMillis = Motion.TOGGLE_MILLIS),
@@ -76,6 +77,7 @@ fun AppSwitch(
                     color = if (enabled) trackColor else trackColor.copy(alpha = DISABLED_ALPHA),
                     shape = trackShape,
                 )
+                .background(pressedColor, trackShape)
                 .padding(Control.switchInset),
         ) {
             Box(
