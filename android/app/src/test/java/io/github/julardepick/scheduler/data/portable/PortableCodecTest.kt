@@ -101,6 +101,20 @@ class PortableCodecTest {
     }
 
     @Test
+    fun reminderSettingsRoundTrip() {
+        val data = sampleData().copy(
+            settings = UserSettings(reminderEnabled = true, reminderLeadMinutes = 30),
+        )
+
+        val text = PortableCodec.encodeContent(PortableMapper.toContent(data))
+        val decoded = PortableCodec.decodeContent(text)
+        assertTrue(decoded.diagnostics.toString(), decoded.usable)
+        val settings = PortableMapper.toAppData(decoded.content!!).settings
+        assertTrue(settings.reminderEnabled)
+        assertEquals(30, settings.reminderLeadMinutes)
+    }
+
+    @Test
     fun inlineObjectsOmitSpaceAfterColonAndExpandedMembersKeepOne() {
         val text = PortableCodec.encodeContent(PortableMapper.toContent(sampleData()))
         val lines = text.lines()

@@ -4,6 +4,7 @@ import io.github.julardepick.scheduler.data.model.AppData
 import io.github.julardepick.scheduler.data.model.Diagnostic
 import io.github.julardepick.scheduler.data.model.DiagnosticCodes
 import io.github.julardepick.scheduler.data.model.DiagnosticLevel
+import io.github.julardepick.scheduler.data.model.UserSettings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -216,6 +217,10 @@ object PortableCodec {
         putFlag("darkTheme", settings.darkTheme)
         putFlag("showWeekend", settings.showWeekend, explicit = true)
         putText("density", settings.density, explicit = settings.density.isNotEmpty())
+        if (settings.reminderEnabled) putFlag("reminderEnabled", true)
+        if (settings.reminderLeadMinutes != UserSettings.DEFAULT_REMINDER_LEAD_MINUTES) {
+            putNumber("reminderLeadMinutes", settings.reminderLeadMinutes)
+        }
     }
 
     private fun parseObject(text: String, path: String, diagnostics: MutableList<Diagnostic>): JsonObject? {
@@ -459,6 +464,15 @@ object PortableCodec {
             darkTheme = readBoolean(obj, "darkTheme", path + ".darkTheme", false, diagnostics),
             showWeekend = readBoolean(obj, "showWeekend", path + ".showWeekend", true, diagnostics),
             density = readString(obj, "density", path + ".density", false, "", diagnostics),
+            reminderEnabled = readBoolean(obj, "reminderEnabled", path + ".reminderEnabled", false, diagnostics),
+            reminderLeadMinutes = readInt(
+                obj = obj,
+                key = "reminderLeadMinutes",
+                path = path + ".reminderLeadMinutes",
+                required = false,
+                fallback = UserSettings.DEFAULT_REMINDER_LEAD_MINUTES,
+                diagnostics = diagnostics,
+            ),
         )
     }
 

@@ -6,6 +6,7 @@ import io.github.julardepick.scheduler.data.model.DiagnosticCodes
 import io.github.julardepick.scheduler.data.model.DiagnosticLevel
 import io.github.julardepick.scheduler.data.model.GridDensity
 import io.github.julardepick.scheduler.data.model.Timetable
+import io.github.julardepick.scheduler.data.model.UserSettings
 import io.github.julardepick.scheduler.data.model.WeekSet
 
 /* 结构、引用、取值与版本校验,错误级诊断即中止 */
@@ -331,12 +332,19 @@ object PortableValidator {
         path: String,
         diagnostics: MutableList<Diagnostic>,
     ) {
-        if (settings.density.isEmpty()) return
-        if (GridDensity.values().none { it.name == settings.density }) {
+        if (settings.density.isNotEmpty() && GridDensity.values().none { it.name == settings.density }) {
             diagnostics += notice(
                 DiagnosticCodes.PORTABLE_UNKNOWN,
                 "密度档位未知,按 STANDARD 处理: " + settings.density,
                 path + ".density",
+            )
+        }
+        if (settings.reminderLeadMinutes !in UserSettings.REMINDER_LEAD_OPTIONS) {
+            val normalized = UserSettings.normalizeReminderLead(settings.reminderLeadMinutes)
+            diagnostics += notice(
+                DiagnosticCodes.PORTABLE_UNKNOWN,
+                "提醒提前分钟未知,按 " + normalized + " 处理: " + settings.reminderLeadMinutes,
+                path + ".reminderLeadMinutes",
             )
         }
     }

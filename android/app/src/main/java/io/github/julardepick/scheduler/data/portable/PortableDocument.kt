@@ -1,5 +1,7 @@
 package io.github.julardepick.scheduler.data.portable
 
+import io.github.julardepick.scheduler.data.model.UserSettings
+
 /* 导出信封,成员顺序即渲染顺序,主文件只保存其中的内容区 */
 data class PortableDocument(
     val format: String = PortableCodec.FORMAT_NAME,
@@ -100,4 +102,6 @@ data class PortableSettings(
     val darkTheme: Boolean = false,
     val showWeekend: Boolean = true,
     val density: String = "",
+    val reminderEnabled: Boolean = false,
+    val reminderLeadMinutes: Int = UserSettings.DEFAULT_REMINDER_LEAD_MINUTES,
 )

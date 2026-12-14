@@ -15,6 +15,8 @@ import io.github.julardepick.scheduler.data.transcode.CodecRegistry
 import io.github.julardepick.scheduler.data.transcode.ics.IcsCodec
 import io.github.julardepick.scheduler.data.transcode.privateformat.PrivateFormatCodec
 import io.github.julardepick.scheduler.data.transcode.wakeup.WakeupCodec
+import io.github.julardepick.scheduler.reminder.ReminderReceiver
+import io.github.julardepick.scheduler.reminder.ReminderScheduler
 import io.github.julardepick.scheduler.ui.AppMetadata
 import io.github.julardepick.scheduler.widget.TodayWidget
 import kotlinx.coroutines.CoroutineScope
@@ -64,10 +66,17 @@ class AppContainer(
     }
 
     init {
-        applicationScope.launch { repository.load() }
-        /* 数据落盘后立即刷新组件,不必等待周期更新 */
+        ReminderReceiver.ensureChannel(context)
         applicationScope.launch {
-            repository.changeCount.drop(1).collect { TodayWidget.refresh(context) }
+            repository.load()
+            ReminderScheduler.reschedule(context, repository.snapshot())
+        }
+        /* 数据落盘后立即刷新组件与提醒,不必等待周期更新 */
+        applicationScope.launch {
+            repository.changeCount.drop(1).collect {
+                TodayWidget.refresh(context)
+                ReminderScheduler.reschedule(context, repository.snapshot())
+            }
         }
         ContextCompat.registerReceiver(
             context,

@@ -122,6 +122,8 @@ object PortableMapper {
         darkTheme = settings.darkTheme,
         showWeekend = settings.showWeekend,
         density = settings.density.name,
+        reminderEnabled = settings.reminderEnabled,
+        reminderLeadMinutes = settings.reminderLeadMinutes,
     )
 
     private fun toTimetable(dto: PortableTimetable): Timetable {
@@ -207,7 +209,9 @@ object PortableMapper {
         darkTheme = dto.darkTheme,
         showWeekend = dto.showWeekend,
         density = densityOf(dto.density),
-    )
+        reminderEnabled = dto.reminderEnabled,
+        reminderLeadMinutes = dto.reminderLeadMinutes,
+    ).normalized()
 
     /* 纪元日转 yyyy-MM-dd */
     fun formatDate(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).toString()
