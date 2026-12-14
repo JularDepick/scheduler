@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -57,8 +59,8 @@ import java.time.LocalDate
 
 /*
  * 课程表网格: 表头与节次列固定,内容区共享同一组横向与纵向滚动状态。
- * 单日列宽取 metrics.dayColumnWidth 与 readableDayColumnWidth 的较大值,
- * 七列放不下时横向滚动而不是压窄列宽;度量由 rememberTimetableMetrics 按系统字号派生。
+ * 单日列宽优先按可读宽度铺满屏宽,放不下时压到绝对下限;压到底仍放不下才横向滚动,
+ * 此时右缘给渐隐提示。度量由 rememberTimetableMetrics 按系统字号派生。
  */
 @Composable
 fun TimetableGrid(
@@ -75,13 +77,14 @@ fun TimetableGrid(
     val dayCount = if (showWeekend) WEEKDAY_COUNT else WORKDAY_COUNT
     CompositionLocalProvider(LocalTimetableMetrics provides metrics) {
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-            val minColumn = maxOf(metrics.dayColumnWidth, metrics.readableDayColumnWidth)
-            val maxColumn = maxOf(minColumn, MAX_DAY_COLUMN_WIDTH)
-            val freeWidth = maxWidth - metrics.sectionColumnWidth
-            val fitWidth = if (freeWidth > 0.dp) freeWidth / dayCount else minColumn
-            val dayWidth = fitWidth.coerceIn(minColumn, maxColumn)
+            val maxColumn = maxOf(metrics.minDayColumnWidth, MAX_DAY_COLUMN_WIDTH)
+            val freeWidth = (maxWidth - metrics.sectionColumnWidth).coerceAtLeast(0.dp)
+            val fitWidth = if (freeWidth > 0.dp) freeWidth / dayCount else metrics.minDayColumnWidth
+            /* 铺得下就铺满,铺不下压到下限,压到下限仍超出才允许横向滚动 */
+            val dayWidth = fitWidth.coerceIn(metrics.minDayColumnWidth, maxColumn)
             /* 大屏上网格会窄于可用宽度, 左右居中避免整块贴在左侧留出大片空白 */
             val gridWidth = metrics.sectionColumnWidth + dayWidth * dayCount
+            val overflowing = gridWidth > maxWidth
             val sideInset = if (maxWidth > gridWidth) (maxWidth - gridWidth) / 2 else 0.dp
             Box(modifier = Modifier.fillMaxSize().padding(horizontal = sideInset)) {
                 GridBody(
@@ -90,6 +93,7 @@ fun TimetableGrid(
                     week = week,
                     dayCount = dayCount,
                     dayWidth = dayWidth,
+                    overflowing = overflowing,
                     metrics = metrics,
                     highlightCourseId = highlightCourseId,
                     onBlockClick = onBlockClick,
@@ -107,6 +111,7 @@ private fun GridBody(
     week: Int,
     dayCount: Int,
     dayWidth: Dp,
+    overflowing: Boolean,
     metrics: TimetableMetrics,
     highlightCourseId: String?,
     onBlockClick: (SessionBlock) -> Unit,
@@ -177,62 +182,83 @@ private fun GridBody(
                 modifier = Modifier.width(metrics.sectionColumnWidth),
             )
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                /* 纵向外层、横向内层: 两个方向各由一层识别拖动,斜向拖动不再被纵向独占 */
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .horizontalScroll(horizontalState)
                         .verticalScroll(verticalState),
                 ) {
-                    Box(modifier = Modifier.width(dayAreaWidth).height(gridHeight)) {
-                        if (todayWeekday != NO_WEEKDAY) {
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = dayWidth * (todayWeekday - 1))
-                                    .width(dayWidth)
-                                    .fillMaxHeight()
-                                    .background(semantic.todayTint),
+                    Box(modifier = Modifier.horizontalScroll(horizontalState)) {
+                        Box(modifier = Modifier.width(dayAreaWidth).height(gridHeight)) {
+                            if (todayWeekday != NO_WEEKDAY) {
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = dayWidth * (todayWeekday - 1))
+                                        .width(dayWidth)
+                                        .fillMaxHeight()
+                                        .background(semantic.todayTint),
+                                )
+                            }
+                            GridLines(
+                                rowCount = rowCount,
+                                dayCount = dayCount,
+                                dayWidth = dayWidth,
+                                lineColor = semantic.outlineVariant,
                             )
-                        }
-                        GridLines(
-                            rowCount = rowCount,
-                            dayCount = dayCount,
-                            dayWidth = dayWidth,
-                            lineColor = semantic.outlineVariant,
-                        )
-                        placements.forEach { placement ->
-                            val block = placement.block
-                            val startRow = rowIndexOf(sections, block.startSection)
-                            val endRow = rowIndexOf(sections, block.endSection).coerceAtLeast(startRow)
-                            CourseBlock(
-                                block = block,
-                                week = week,
-                                width = (dayWidth / placement.columnCount - metrics.blockGap * 2)
-                                    .coerceAtLeast(MIN_BLOCK_WIDTH),
-                                height = metrics.sectionHeight * (endRow - startRow + 1) -
-                                    metrics.blockGap,
-                                ended = isEnded(
+                            placements.forEach { placement ->
+                                val block = placement.block
+                                val startRow = rowIndexOf(sections, block.startSection)
+                                val endRow = rowIndexOf(sections, block.endSection).coerceAtLeast(startRow)
+                                CourseBlock(
+                                    block = block,
                                     week = week,
-                                    weekday = block.weekday,
-                                    endMinute = endMinuteOf(timetable, block),
-                                    todayWeek = todayWeek,
-                                    todayWeekday = weekdayOfToday,
-                                    nowMinute = nowMinute,
-                                ),
-                                current = coversCurrent(block, currentSection, todayWeekday),
-                                conflicting = placement.columnCount > 1,
-                                highlighted = block.course.id == highlightCourseId,
-                                onClick = { onBlockClick(block) },
-                                modifier = Modifier.offset(
-                                    x = dayWidth * (block.weekday - 1) +
-                                        dayWidth / placement.columnCount * placement.columnIndex +
+                                    width = (dayWidth / placement.columnCount - metrics.blockGap * 2)
+                                        .coerceAtLeast(MIN_BLOCK_WIDTH),
+                                    height = metrics.sectionHeight * (endRow - startRow + 1) -
                                         metrics.blockGap,
-                                    y = metrics.sectionHeight * startRow + metrics.blockGap / 2,
-                                ),
-                            )
+                                    ended = isEnded(
+                                        week = week,
+                                        weekday = block.weekday,
+                                        endMinute = endMinuteOf(timetable, block),
+                                        todayWeek = todayWeek,
+                                        todayWeekday = weekdayOfToday,
+                                        nowMinute = nowMinute,
+                                    ),
+                                    current = coversCurrent(block, currentSection, todayWeekday),
+                                    conflicting = placement.columnCount > 1,
+                                    highlighted = block.course.id == highlightCourseId,
+                                    onClick = { onBlockClick(block) },
+                                    modifier = Modifier.offset(
+                                        x = dayWidth * (block.weekday - 1) +
+                                            dayWidth / placement.columnCount * placement.columnIndex +
+                                            metrics.blockGap,
+                                        y = metrics.sectionHeight * startRow + metrics.blockGap / 2,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
-
+                /* 内容宽于可视区且尚未滚到最右时,右缘渐隐提示还有日期在屏外 */
+                if (overflowing) {
+                    val canScrollRight by remember {
+                        derivedStateOf { horizontalState.value < horizontalState.maxValue }
+                    }
+                    if (canScrollRight) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .width(RIGHT_HINT_WIDTH)
+                                .fillMaxHeight()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color.Transparent, semantic.surface),
+                                    ),
+                                )
+                                .clearAndSetSemantics { contentDescription = RIGHT_HINT_DESC },
+                        )
+                    }
+                }
             }
         }
     }
@@ -359,7 +385,10 @@ private data class BlockPlacement(
     val columnCount: Int,
 )
 
-/* 按天对显示块做重叠分组,组内按起始节次排序后等分列宽 */
+/*
+ * 按天把显示块排进横向分列。先按相交关系切出连通组,组内再做区间着色:
+ * 每块取当前未被占用的最小列,列数取实际用到的列数,链式相邻不再被压成三等分。
+ */
 private fun placementsOf(blocks: List<SessionBlock>, dayCount: Int): List<BlockPlacement> {
     val placements = mutableListOf<BlockPlacement>()
     for (weekday in 1..dayCount) {
@@ -375,9 +404,23 @@ private fun placementsOf(blocks: List<SessionBlock>, dayCount: Int): List<BlockP
                 reach = maxOf(reach, sameDay[tail].endSection)
                 tail++
             }
-            val columnCount = tail - index
-            for (offset in 0 until columnCount) {
-                placements.add(BlockPlacement(sameDay[index + offset], offset, columnCount))
+            val columns = mutableListOf<MutableList<SessionBlock>>()
+            val assigned = mutableListOf<Pair<SessionBlock, Int>>()
+            for (cursor in index until tail) {
+                val block = sameDay[cursor]
+                var column = columns.indexOfFirst { placed ->
+                    placed.none { it.endSection >= block.startSection }
+                }
+                if (column < 0) {
+                    columns.add(mutableListOf())
+                    column = columns.lastIndex
+                }
+                columns[column].add(block)
+                assigned.add(block to column)
+            }
+            val columnCount = columns.size
+            assigned.forEach { (block, column) ->
+                placements.add(BlockPlacement(block, column, columnCount))
             }
             index = tail
         }
@@ -446,11 +489,17 @@ private const val MINUTES_PER_HOUR = 60
 /* 时钟推进间隔 */
 private const val CLOCK_TICK_MILLIS = 30_000L
 
-/* 块宽下限,避免极窄列算出非正值 */
-private val MIN_BLOCK_WIDTH = 1.dp
+/* 块宽下限,重叠分列后仍保留可辨认与可点的宽度 */
+private val MIN_BLOCK_WIDTH = 24.dp
 
 /* 单日列宽上限,大屏与横屏不再无限拉伸 */
 private val MAX_DAY_COLUMN_WIDTH = 96.dp
+
+/* 右缘渐隐提示宽度 */
+private val RIGHT_HINT_WIDTH = 24.dp
+
+/* 右缘渐隐提示的读屏文案 */
+private const val RIGHT_HINT_DESC = "右侧还有日期,可横向滚动查看"
 
 /* 节次列表头文案 */
 private const val SECTION_HEADER = "节次"
