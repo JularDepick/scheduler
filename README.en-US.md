@@ -11,15 +11,20 @@
 
 </div>
 
-An Android app that combines a class timetable and a personal schedule.
+An offline Android app that combines a class timetable, a personal schedule, and to-dos.
 
 ---
 
 ## Features
 
+- Today: a home tab that aggregates today's classes and schedule, highlights the current or next class, and jumps to the current week of the timetable.
 - Timetable: a weekly grid view; each course carries weekday, section range, week range with odd or even week filters, and its own color.
-- Agenda: schedule and to-do items grouped by date, supporting all-day and timed entries with completion marks.
-- Settings: term start date and total weeks, per-section class times, dynamic color, dark mode, and a weekend visibility switch.
+- Agenda: schedule and to-do items grouped by date, supporting all-day and timed entries, completion marks, and an undone-only filter.
+- Multiple timetables: create, duplicate, switch, and delete timetables for different semesters.
+- Class reminders: local notifications 5, 10, 15, or 30 minutes before class, with notification and exact-alarm status shown in settings.
+- Import and export: private JSON and ICS calendar import/export, WakeUp backup import, and merge, overwrite, and replace strategies.
+- Home widget: a today's classes widget showing the next class or the day's class list.
+- Settings: term start date and total weeks, per-section class times, dynamic color, dark mode, weekend visibility, and grid density.
 - Local storage: all data stays on the device, with no account and no network required.
 
 ---
