@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,11 +17,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
@@ -29,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,23 +54,29 @@ import io.github.julardepick.scheduler.domain.TimetableQuery
 import io.github.julardepick.scheduler.domain.WeekMath
 import io.github.julardepick.scheduler.ui.components.AppDialog
 import io.github.julardepick.scheduler.ui.components.AppIconButton
+import io.github.julardepick.scheduler.ui.components.AppPanel
 import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
 import io.github.julardepick.scheduler.ui.components.EmptyHint
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
+import io.github.julardepick.scheduler.ui.components.PageHeader
+import io.github.julardepick.scheduler.ui.components.Segment
+import io.github.julardepick.scheduler.ui.components.SegmentedControl
 import io.github.julardepick.scheduler.ui.components.rememberPressedColor
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.widthIn
-import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.components.rememberToday
+import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
+import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 import java.time.LocalDate
 
+/* 日程筛选: 全部与未完成 */
+private enum class AgendaFilter { ALL, TODO }
+
 /*
- * 日程页。按日期分组展示日程,行内只保留完成标记与更多菜单;
- * 顶部以一行状态替代与底部标签同名的标题。
+ * 日程页: 顶部状态与添加入口,中部筛选分段,下方按日期分组展示日程卡片。
+ * 行内保留完成标记与更多菜单,整行进入编辑。
  */
 @Composable
 fun AgendaScreen(
@@ -83,19 +92,23 @@ fun AgendaScreen(
     val todayEpochDay = today.toEpochDay()
     var editorOpen by rememberSaveable { mutableStateOf(false) }
     var editorEventId by rememberSaveable { mutableStateOf<String?>(null) }
-    var editorDay by rememberSaveable { mutableLongStateOf(todayEpochDay) }
+    var editorDay by rememberSaveable { mutableStateOf(todayEpochDay) }
     var menuEventId by rememberSaveable { mutableStateOf<String?>(null) }
+    var todoOnly by rememberSaveable { mutableStateOf(false) }
 
     val timetable = data.timetables.firstOrNull { it.id == data.activeTimetableId }
         ?: data.timetables.firstOrNull()
-    val courses = remember(data.courses, timetable?.id) {
-        if (timetable == null) emptyList() else TimetableQuery.coursesOf(data, timetable.id)
+    /* 日程可关联任一课表的课程,编辑候选取全部课程 */
+    val courses = remember(data.courses) { data.courses.sortedBy { it.name } }
+    val visibleEvents = remember(data.events, todoOnly) {
+        data.events.filter { !todoOnly || !it.done }
     }
-    val groups = remember(data.events) {
-        data.events
-            .sortedWith(compareBy<ScheduleEvent>({ it.epochDay }, { it.startMinute ?: 0 }))
+    val groups = remember(visibleEvents) {
+        visibleEvents
+            .sortedWith(compareBy<ScheduleEvent>({ it.epochDay }, { it.startMinute ?: -1 }))
             .groupBy { it.epochDay }
     }
+    val undoneCount = remember(data.events) { data.events.count { !it.done } }
 
     /* 课程名统一由查询层解析,课程被删除后回落为空 */
     fun courseNameOf(event: ScheduleEvent): String? =
@@ -122,44 +135,60 @@ fun AgendaScreen(
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .widthIn(max = Control.contentMaxWidth)
-            .background(colors.surface),
+            .widthIn(max = Control.contentMaxWidth),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.lg, bottom = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = statusTextOf(today, timetable),
-                style = typography.caption,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            AppIconButton(
-                icon = Icons.Default.Add,
-                contentDescription = "添加日程",
-                onClick = { openEditor(null) },
-            )
-        }
+        PageHeader(
+            title = "日程",
+            subtitle = statusTextOf(today, timetable) + " · 未完成 " + undoneCount,
+            actions = {
+                AppIconButton(
+                    icon = Icons.Default.Add,
+                    contentDescription = "添加日程",
+                    onClick = { openEditor(null) },
+                    tint = colors.accentToday,
+                    tonal = true,
+                )
+            },
+        )
+        SegmentedControl(
+            options = listOf(
+                Segment(AgendaFilter.ALL, "全部"),
+                Segment(AgendaFilter.TODO, "未完成"),
+            ),
+            selected = if (todoOnly) AgendaFilter.TODO else AgendaFilter.ALL,
+            onSelect = { todoOnly = it == AgendaFilter.TODO },
+            modifier = Modifier.padding(horizontal = Spacing.pageHorizontal, vertical = Spacing.xs),
+        )
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
             if (groups.isEmpty()) {
+                val hasAny = data.events.isNotEmpty()
                 EmptyHint(
-                    text = "还没有日程",
-                    actionLabel = "添加日程",
-                    onAction = { openEditor(null) },
-                    secondaryLabel = "查看课表",
-                    onSecondary = onOpenTimetable,
+                    text = when {
+                        !hasAny -> "还没有日程"
+                        todoOnly -> "没有未完成的日程"
+                        else -> "没有日程"
+                    },
+                    icon = Icons.AutoMirrored.Filled.List,
+                    actionLabel = if (todoOnly && hasAny) "查看全部" else "添加日程",
+                    onAction = {
+                        if (todoOnly && hasAny) {
+                            todoOnly = false
+                        } else {
+                            openEditor(null)
+                        }
+                    },
+                    secondaryLabel = if (!todoOnly && hasAny) "查看课表" else null,
+                    onSecondary = if (!todoOnly && hasAny) onOpenTimetable else null,
                 )
             } else {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = Spacing.xxl),
+                ) {
                     groups.entries.forEach { entry ->
                         val epochDay = entry.key
                         val events = entry.value
@@ -170,13 +199,23 @@ fun AgendaScreen(
                             )
                         }
                         items(items = events, key = { it.id }) { event ->
-                            EventRow(
-                                event = event,
-                                courseName = courseNameOf(event),
-                                onToggleDone = { done -> repository.setEventDone(event.id, done) },
-                                onEdit = { openEditor(event) },
-                                onMore = { menuEventId = event.id },
-                            )
+                            AppPanel(
+                                modifier = Modifier.padding(
+                                    start = Spacing.pageHorizontal,
+                                    end = Spacing.pageHorizontal,
+                                    top = EVENT_CARD_GAP,
+                                    bottom = EVENT_CARD_GAP,
+                                ),
+                                padding = 0.dp,
+                            ) {
+                                EventRow(
+                                    event = event,
+                                    courseName = courseNameOf(event),
+                                    onToggleDone = { done -> repository.setEventDone(event.id, done) },
+                                    onEdit = { openEditor(event) },
+                                    onMore = { menuEventId = event.id },
+                                )
+                            }
                         }
                     }
                 }
@@ -197,7 +236,7 @@ fun AgendaScreen(
         ) {
             Text(
                 text = secondaryTextOf(menuEvent, courseNameOf(menuEvent)),
-                style = typography.caption,
+                style = typography.body,
                 color = colors.onSurfaceVariant,
             )
             ConfirmActionButton(
@@ -241,13 +280,13 @@ fun AgendaScreen(
 
 /* 顶部状态行,陈述日期、星期与所处周次 */
 private fun statusTextOf(today: LocalDate, timetable: Timetable?): String {
-    val base = TimeFormat.monthDay(today) + " " + TimeFormat.weekDay(today)
+    val base = TimeFormat.monthDayLabel(today) + " " + TimeFormat.weekDay(today)
     if (timetable == null) return base
     val week = WeekMath.weekOf(today, timetable.startEpochDay)
     return if (week in 1..timetable.totalWeeks) base + " · 第 " + week + " 周" else base
 }
 
-/* 日期分组头,左侧 2dp 强调竖条把分组层级与事件标题拉开 */
+/* 日期分组头: 大号中文日期、星期与今天标记 */
 @Composable
 private fun DayHeader(epochDay: Long, isToday: Boolean) {
     val colors = LocalSemanticColors.current
@@ -256,33 +295,36 @@ private fun DayHeader(epochDay: Long, isToday: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = Spacing.xs),
+            .padding(
+                start = Spacing.pageHorizontal,
+                end = Spacing.pageHorizontal,
+                top = Spacing.lg,
+                bottom = Spacing.xs,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .width(StrokeWidth.accentBar)
-                .height(GROUP_BAR_HEIGHT)
-                .background(colors.accentToday),
-        )
-        Spacer(modifier = Modifier.width(Spacing.sm))
         Text(
-            text = TimeFormat.monthDay(date),
-            style = typography.label,
-            color = colors.onSurfaceVariant,
+            text = TimeFormat.monthDayLabel(date),
+            style = typography.heading,
+            color = if (isToday) colors.accentToday else colors.onSurface,
+            maxLines = 1,
         )
         Spacer(modifier = Modifier.width(Spacing.sm))
         Text(
             text = TimeFormat.weekDay(date),
-            style = typography.caption,
+            style = typography.label,
             color = colors.onSurfaceVariant,
+            maxLines = 1,
         )
         if (isToday) {
-            Spacer(modifier = Modifier.width(Spacing.xs))
-            Box(
+            Spacer(modifier = Modifier.width(Spacing.sm))
+            Text(
+                text = TODAY_LABEL,
+                style = typography.caption.copy(fontWeight = FontWeight.Medium),
+                color = colors.onAccent,
                 modifier = Modifier
-                    .size(TODAY_DOT_SIZE)
-                    .background(colors.accentToday, CircleShape),
+                    .background(colors.accentToday, androidx.compose.foundation.shape.RoundedCornerShape(Radii.pill))
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
             )
         }
     }
@@ -320,13 +362,13 @@ private fun EventRow(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(vertical = Spacing.sm),
+                .padding(vertical = Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
         ) {
             Text(
                 text = event.title,
-                style = typography.body,
-                color = colors.onSurface,
+                style = typography.body.copy(fontWeight = FontWeight.Medium),
+                color = if (event.done) colors.onSurfaceVariant else colors.onSurface,
                 textDecoration = if (event.done) TextDecoration.LineThrough else TextDecoration.None,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -347,7 +389,7 @@ private fun EventRow(
     }
 }
 
-/* 行首完成标记,命中区 48dp,视觉为 22dp 圆环或实心加对勾 */
+/* 行首完成标记,命中区 48dp,视觉为 24dp 圆环或实心加对勾 */
 @Composable
 private fun DoneMark(done: Boolean, onToggle: (Boolean) -> Unit) {
     val colors = LocalSemanticColors.current
@@ -408,9 +450,9 @@ private const val EVENT_ID_PREFIX = "e"
 private const val TEXT_ALL_DAY = "全天"
 private const val STATE_DONE = "已完成"
 private const val STATE_UNDONE = "未完成"
+private const val TODAY_LABEL = "今天"
 
-/* 标记与分组竖条尺寸 */
-private val MARK_SIZE = 22.dp
+/* 标记尺寸 */
+private val MARK_SIZE = 24.dp
 private val CHECK_SIZE = 16.dp
-private val TODAY_DOT_SIZE = 6.dp
-private val GROUP_BAR_HEIGHT = 12.dp
+private val EVENT_CARD_GAP = 3.dp

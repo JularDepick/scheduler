@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +52,7 @@ import io.github.julardepick.scheduler.ui.components.rememberNow
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.LocalTimetableMetrics
+import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 import io.github.julardepick.scheduler.ui.theme.TimetableMetrics
@@ -251,8 +253,8 @@ private fun GridBody(
                                 .width(RIGHT_HINT_WIDTH)
                                 .fillMaxHeight()
                                 .background(
-                                    Brush.horizontalGradient(
-                                        listOf(Color.Transparent, semantic.surface),
+                                        Brush.horizontalGradient(
+                                        listOf(Color.Transparent, semantic.panel),
                                     ),
                                 )
                                 .clearAndSetSemantics { contentDescription = RIGHT_HINT_DESC },
@@ -279,23 +281,32 @@ private fun DayHeader(
         modifier = Modifier
             .width(width)
             .fillMaxHeight()
-            .background(if (isToday) todayTint else Color.Transparent)
-            .padding(horizontal = Spacing.xxs),
+            .padding(horizontal = Spacing.xxs, vertical = Spacing.xxs),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            text = weekdayNames[weekday - 1],
-            style = typography.label,
-            color = if (isToday) semantic.accentToday else semantic.onSurface,
-            maxLines = 1,
-        )
-        Text(
-            text = TimeFormat.monthDay(date),
-            style = typography.numeric,
-            color = semantic.onSurfaceVariant,
-            maxLines = 1,
-        )
+        Column(
+            modifier = Modifier
+                .background(
+                    if (isToday) semantic.accentToday else Color.Transparent,
+                    RoundedCornerShape(Radii.control),
+                )
+                .padding(horizontal = Spacing.xxs, vertical = Spacing.xs),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = weekdayNames[weekday - 1],
+                style = typography.label,
+                color = if (isToday) semantic.onAccent else semantic.onSurface,
+                maxLines = 1,
+            )
+            Text(
+                text = TimeFormat.monthDay(date),
+                style = typography.numeric,
+                color = if (isToday) semantic.onAccent.copy(alpha = 0.9f) else semantic.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -493,7 +504,7 @@ private const val CLOCK_TICK_MILLIS = 30_000L
 private val MIN_BLOCK_WIDTH = 24.dp
 
 /* 单日列宽上限,大屏与横屏不再无限拉伸 */
-private val MAX_DAY_COLUMN_WIDTH = 96.dp
+private val MAX_DAY_COLUMN_WIDTH = 160.dp
 
 /* 右缘渐隐提示宽度 */
 private val RIGHT_HINT_WIDTH = 24.dp

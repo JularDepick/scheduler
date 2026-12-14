@@ -54,6 +54,7 @@ import io.github.julardepick.scheduler.ui.components.AppButton
 import io.github.julardepick.scheduler.ui.components.AppButtonTone
 import io.github.julardepick.scheduler.ui.components.AppDivider
 import io.github.julardepick.scheduler.ui.components.AppMessageHost
+import io.github.julardepick.scheduler.ui.components.AppPanel
 import io.github.julardepick.scheduler.ui.components.AppTextButton
 import io.github.julardepick.scheduler.ui.components.AppTextTone
 import io.github.julardepick.scheduler.ui.components.AppTopBar
@@ -397,10 +398,13 @@ private fun ImportSection(label: String, content: @Composable ColumnScope.() -> 
     ) {
         Text(
             text = label,
-            style = LocalAppTypography.current.caption,
-            color = colors.onSurfaceVariant,
+            style = LocalAppTypography.current.label,
+            color = colors.onSurface,
+            modifier = Modifier.padding(start = Spacing.xs),
         )
-        content()
+        AppPanel(padding = Spacing.lg) {
+            content()
+        }
     }
 }
 

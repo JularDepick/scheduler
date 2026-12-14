@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import io.github.julardepick.scheduler.data.model.Course
 import io.github.julardepick.scheduler.data.model.CourseColorKey
 import io.github.julardepick.scheduler.data.model.Session
@@ -39,6 +41,7 @@ import io.github.julardepick.scheduler.domain.TimetableQuery
 import io.github.julardepick.scheduler.ui.components.AppButton
 import io.github.julardepick.scheduler.ui.components.AppDivider
 import io.github.julardepick.scheduler.ui.components.AppListRow
+import io.github.julardepick.scheduler.ui.components.AppPanel
 import io.github.julardepick.scheduler.ui.components.AppTextButton
 import io.github.julardepick.scheduler.ui.components.AppTextTone
 import io.github.julardepick.scheduler.ui.components.AppTopBar
@@ -64,7 +67,9 @@ fun CourseEditScreen(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val timetable = remember(courseId) { repository.activeTimetable() }
+    val data by repository.data.collectAsState()
+    val timetable = data.timetables.firstOrNull { it.id == data.activeTimetableId }
+        ?: data.timetables.firstOrNull()
     if (timetable == null) {
         EmptyHint(text = "暂无课表", modifier = modifier.fillMaxSize())
     } else {
@@ -187,7 +192,7 @@ private fun CourseEditor(
             nameTouched = true
             return
         }
-        repository.upsertCourse(
+        repository.saveCourse(
             Course(
                 id = targetId,
                 timetableId = timetable.id,
@@ -197,8 +202,8 @@ private fun CourseEditor(
                 note = note.trim(),
                 colorKey = CourseColorKey.normalize(colorKey),
             ),
+            sessions.toList(),
         )
-        repository.replaceSessions(targetId, sessions.toList())
         TimetableReveal.request(timetable.id, targetId)
         message.show("已保存课程")
         onDone()
@@ -255,9 +260,10 @@ private fun CourseEditor(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Spacing.pageHorizontal),
             ) {
-                Column(modifier = Modifier.padding(horizontal = Spacing.pageHorizontal)) {
+                AppPanel(padding = Spacing.lg) {
                     FormTextField(
                         value = name,
                         onValueChange = { name = it },
@@ -275,38 +281,65 @@ private fun CourseEditor(
                     FormTextField(value = shortName, onValueChange = { shortName = it }, label = "别名")
                     FormTextField(value = teacher, onValueChange = { teacher = it }, label = "教师")
                     FormTextField(value = note, onValueChange = { note = it }, label = "备注")
-                    FieldLabel(text = "配色")
+                }
+                Spacer(modifier = Modifier.height(Spacing.md))
+                AppPanel(padding = Spacing.lg) {
+                    Text(
+                        text = "配色",
+                        style = typography.label,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(start = Spacing.xs, bottom = Spacing.sm),
+                    )
                     ColorKeyField(colorKey = colorKey, onChange = { colorKey = it })
-                    FieldLabel(text = "课次")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                }
+                Spacer(modifier = Modifier.height(Spacing.md))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = Spacing.xs, end = Spacing.xs, top = Spacing.sm, bottom = Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "课次",
+                            style = typography.heading,
+                            color = colors.onSurface,
+                        )
                         Text(
                             text = if (sessions.isEmpty()) "暂无课次" else "共 ${sessions.size} 个课次",
                             style = typography.caption,
                             color = colors.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        AppTextButton(
-                            label = ADD_SESSION_LABEL,
-                            onClick = { sessionDraft = draftSession() },
-                            tone = AppTextTone.Accent,
                         )
                     }
-                }
-                orderedSessions.forEach { session ->
-                    AppListRow(
-                        title = weekdayText(session.weekday) + " " +
-                            sectionsText(session.startSection, session.endSection),
-                        subtitle = sessionSubtitle(session),
-                        onClick = { sessionDraft = session },
-                        onClickLabel = EDIT_SESSION_LABEL,
+                    AppTextButton(
+                        label = ADD_SESSION_LABEL,
+                        onClick = { sessionDraft = draftSession() },
+                        tone = AppTextTone.Accent,
                     )
-                    AppDivider()
+                }
+                if (sessions.isEmpty()) {
+                    AppPanel(padding = Spacing.lg) {
+                        Text(
+                            text = "还没有课次,点右上角添加",
+                            style = typography.body,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    AppPanel(padding = 0.dp) {
+                        orderedSessions.forEachIndexed { index, session ->
+                            if (index > 0) AppDivider()
+                            AppListRow(
+                                title = weekdayText(session.weekday) + " " +
+                                    sectionsText(session.startSection, session.endSection),
+                                subtitle = sessionSubtitle(session),
+                                onClick = { sessionDraft = session },
+                                onClickLabel = EDIT_SESSION_LABEL,
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(Spacing.xl))
             }
+            AppDivider()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

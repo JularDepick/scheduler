@@ -31,6 +31,8 @@ import io.github.julardepick.scheduler.data.model.Session
 import io.github.julardepick.scheduler.domain.TimeFormat
 import io.github.julardepick.scheduler.ui.components.AppButton
 import io.github.julardepick.scheduler.ui.components.AppDialog
+import io.github.julardepick.scheduler.ui.components.AppDivider
+import io.github.julardepick.scheduler.ui.components.AppPanel
 import io.github.julardepick.scheduler.ui.components.AppSwitch
 import io.github.julardepick.scheduler.ui.components.AppTextButton
 import io.github.julardepick.scheduler.ui.components.AppTextTone
@@ -119,7 +121,8 @@ fun SessionEditScreen(
         timeOverride = overrideRange,
     )
 
-    val dirty = buildSession() != initial
+    /* 开关打开后即使时间覆盖尚不合法,也要把草稿视为已修改 */
+    val dirty = buildSession() != initial || overrideEnabled != (initial.timeOverride != null)
     var discardRequested by remember { mutableStateOf(false) }
 
     fun submit() {
@@ -158,77 +161,86 @@ fun SessionEditScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Spacing.pageHorizontal),
         ) {
-            FieldLabel(text = "星期")
-            WeekdayField(weekday = weekday, onChange = { weekday = it })
-            FieldLabel(text = "节次")
-            SectionRangeField(
-                startSection = startSection,
-                endSection = endSection,
-                sectionIndexes = indexes,
-                onChange = { start, end ->
-                    startSection = start
-                    endSection = end
-                },
-            )
-            InlineError(text = sectionError)
-            FieldLabel(text = "周次")
-            WeekSetField(weeks = weeks, totalWeeks = limit, onChange = { weeks = it })
-            InlineError(text = weeksError)
-            FormTextField(value = location, onValueChange = { location = it }, label = "上课地点")
-            FormTextField(
-                value = teacher,
-                onValueChange = { teacher = it },
-                label = "教师(留空沿用课程)",
-            )
-            FormTextField(value = note, onValueChange = { note = it }, label = "课次备注")
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = Spacing.lg),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "时间覆盖",
-                        style = LocalAppTypography.current.body,
-                        color = colors.onSurface,
-                    )
-                    Text(
-                        text = "替代节次表时间",
-                        style = LocalAppTypography.current.caption,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                AppSwitch(
-                    checked = overrideEnabled,
-                    onCheckedChange = { enabled ->
-                        if (enabled && overrideStart.isBlank() && overrideEnd.isBlank()) {
-                            val range = defaultRange()
-                            overrideStart = TimeFormat.clock(range.startMinute)
-                            overrideEnd = TimeFormat.clock(range.endMinute)
-                        }
-                        overrideEnabled = enabled
+            AppPanel(padding = Spacing.lg) {
+                FieldLabel(text = "星期")
+                WeekdayField(weekday = weekday, onChange = { weekday = it })
+                FieldLabel(text = "节次")
+                SectionRangeField(
+                    startSection = startSection,
+                    endSection = endSection,
+                    sectionIndexes = indexes,
+                    onChange = { start, end ->
+                        startSection = start
+                        endSection = end
                     },
                 )
+                InlineError(text = sectionError)
             }
-            if (overrideEnabled) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    FormTextField(
-                        value = overrideStart,
-                        onValueChange = { overrideStart = sanitizeClockText(it) },
-                        label = "开始 时:分",
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(modifier = Modifier.width(Spacing.sm))
-                    FormTextField(
-                        value = overrideEnd,
-                        onValueChange = { overrideEnd = sanitizeClockText(it) },
-                        label = "结束 时:分",
-                        modifier = Modifier.weight(1f),
+            Spacer(modifier = Modifier.height(Spacing.md))
+            AppPanel(padding = Spacing.lg) {
+                FieldLabel(text = "周次")
+                WeekSetField(weeks = weeks, totalWeeks = limit, onChange = { weeks = it })
+                InlineError(text = weeksError)
+            }
+            Spacer(modifier = Modifier.height(Spacing.md))
+            AppPanel(padding = Spacing.lg) {
+                FormTextField(value = location, onValueChange = { location = it }, label = "上课地点")
+                FormTextField(
+                    value = teacher,
+                    onValueChange = { teacher = it },
+                    label = "教师(留空沿用课程)",
+                )
+                FormTextField(value = note, onValueChange = { note = it }, label = "课次备注")
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = Spacing.lg),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "时间覆盖",
+                            style = LocalAppTypography.current.body,
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            text = "替代节次表时间",
+                            style = LocalAppTypography.current.caption,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    AppSwitch(
+                        checked = overrideEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled && overrideStart.isBlank() && overrideEnd.isBlank()) {
+                                val range = defaultRange()
+                                overrideStart = TimeFormat.clock(range.startMinute)
+                                overrideEnd = TimeFormat.clock(range.endMinute)
+                            }
+                            overrideEnabled = enabled
+                        },
                     )
                 }
-                InlineError(text = overrideError)
+                if (overrideEnabled) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        FormTextField(
+                            value = overrideStart,
+                            onValueChange = { overrideStart = sanitizeClockText(it) },
+                            label = "开始 时:分",
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(Spacing.sm))
+                        FormTextField(
+                            value = overrideEnd,
+                            onValueChange = { overrideEnd = sanitizeClockText(it) },
+                            label = "结束 时:分",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    InlineError(text = overrideError)
+                }
             }
             Spacer(modifier = Modifier.height(Spacing.xl))
         }
+        AppDivider()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
