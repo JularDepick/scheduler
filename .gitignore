@@ -1,7 +1,19 @@
 # Agent Runtime
 AGENTS*.md
+version.index.md
 
 # Agent Temp
 temp/
+tmp/
 .agent/
 .agents/
+
+# build & release
+build/
+dist/
+release/
+releases/
+*.apk
+
+# docs for some versions
+v*-*.md
