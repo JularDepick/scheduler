@@ -6,6 +6,7 @@ import io.github.julardepick.scheduler.data.model.Diagnostic
 import io.github.julardepick.scheduler.data.model.DiagnosticLevel
 import io.github.julardepick.scheduler.data.model.SectionSlot
 import io.github.julardepick.scheduler.data.model.Timetable
+import io.github.julardepick.scheduler.data.model.UserSettings
 import io.github.julardepick.scheduler.data.model.WeekParity
 import io.github.julardepick.scheduler.data.model.WeekSet
 import io.github.julardepick.scheduler.data.model.defaultSections
@@ -109,6 +110,7 @@ object StoreCodes {
     const val COLOR_KEY: String = "store.colorKey"
     const val REFERENCE: String = "store.reference"
     const val ACTIVE_TIMETABLE: String = "store.activeTimetable"
+    const val SETTINGS: String = "store.settings"
 }
 
 /*
@@ -356,6 +358,13 @@ class JsonFileStore(
         if (activeId != data.activeTimetableId) {
             diagnostics += info(StoreCodes.ACTIVE_TIMETABLE, "当前课表标识无效,已回退为首个课表")
         }
+        val settings = data.settings.normalized()
+        if (settings != data.settings) {
+            diagnostics += info(
+                StoreCodes.SETTINGS,
+                "提醒提前分钟无效,已归一到 " + settings.reminderLeadMinutes,
+            )
+        }
         val sanitized = data.copy(
             schemaVersion = AppData.CURRENT_SCHEMA_VERSION,
             activeTimetableId = activeId,
@@ -363,6 +372,7 @@ class JsonFileStore(
             courses = courses,
             sessions = sessions,
             events = events,
+            settings = settings,
         )
         return sanitized to diagnostics
     }

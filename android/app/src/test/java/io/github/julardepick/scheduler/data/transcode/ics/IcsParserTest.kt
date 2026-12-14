@@ -134,6 +134,27 @@ class IcsParserTest {
         assertEquals(20, data!!.timetables.single().totalWeeks)
     }
 
+    @Test
+    fun eventWithoutRuleKeepsSingleWeek() {
+        val calendar = listOf(
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "BEGIN:VEVENT",
+            "SUMMARY:单次讲座",
+            "DTSTART:20260907T080000",
+            "DTEND:20260907T094000",
+            "LOCATION:A101",
+            "DESCRIPTION:第1 - 2节",
+            "END:VEVENT",
+            "END:VCALENDAR",
+        ).joinToString("\n")
+        val data = IcsMapper.toDraft(IcsParser.parse(calendar), mutableListOf())
+
+        assertNotNull(data)
+        assertEquals(1, data!!.timetables.single().totalWeeks)
+        assertEquals(listOf(1), data.sessions.single().weeks.weeks())
+    }
+
     /* 最小可解析日历,事件落在 2026-09-07 周一上午 */
     private fun calendarWith(rule: String): String = listOf(
         "BEGIN:VCALENDAR",

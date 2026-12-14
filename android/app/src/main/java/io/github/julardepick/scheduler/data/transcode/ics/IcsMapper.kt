@@ -120,6 +120,7 @@ object IcsMapper {
                     interval = rule?.interval,
                     until = rule?.until,
                     count = rule?.count,
+                    recurs = rule != null,
                 )
             }
         }
@@ -265,6 +266,8 @@ object IcsMapper {
         diagnostics: MutableList<Diagnostic>,
     ): WeekPlan {
         val startWeek = WeekMath.weekOf(event.date, startEpochDay).coerceAtLeast(Timetable.MIN_TOTAL_WEEKS)
+        /* 没有重复规则的事件只在起始周出现,不能按整学期展开 */
+        if (!event.recurs) return WeekPlan(listOf(startWeek), startWeek)
         val interval = (event.interval ?: 1).coerceAtLeast(1)
         var endWeek = when {
             event.until != null -> WeekMath.weekOf(event.until, startEpochDay)
@@ -389,6 +392,7 @@ object IcsMapper {
         val interval: Int? = null,
         val until: LocalDate? = null,
         val count: Int? = null,
+        val recurs: Boolean = false,
     )
 
     private class CoursePlan(

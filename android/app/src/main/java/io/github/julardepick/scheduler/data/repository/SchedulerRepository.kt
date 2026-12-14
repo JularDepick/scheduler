@@ -17,9 +17,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.time.LocalDate
 import java.util.UUID
@@ -28,6 +30,14 @@ import java.util.concurrent.atomic.AtomicReference
 /* 课程删除的撤销快照,课程、课次与引用该课程的日程一并留存 */
 data class CourseDeletion(
     val course: Course,
+    val sessions: List<Session>,
+    val events: List<ScheduleEvent>,
+)
+
+/* 课表删除的撤销快照,课表、课程、课次与引用其课程的日程一并留存 */
+data class TimetableDeletion(
+    val timetable: Timetable,
+    val courses: List<Course>,
     val sessions: List<Session>,
     val events: List<ScheduleEvent>,
 )
@@ -90,6 +100,13 @@ class SchedulerRepository(
         writeGate.withLock { store.awaitIdle() }
     }
 
+    /* 等待首次加载结论,供通知接收器等进程外入口读取已加载快照 */
+    suspend fun awaitLoaded(timeoutMillis: Long = LOAD_WAIT_TIMEOUT_MILLIS): AppData? =
+        withTimeoutOrNull(timeoutMillis) {
+            _loadResult.first { it != null }
+            _data.value
+        }
+
     /* 按需备份当前主文件,供导入替换等需要留档的场景使用 */
     suspend fun backupNow(version: Int = AppData.CURRENT_SCHEMA_VERSION): File? =
         writeGate.withLock { store.backupNow(version) }
@@ -144,6 +161,66 @@ class SchedulerRepository(
         data.copy(timetables = timetables, sessions = sessions)
     }
 
+    /* 切换活动课表,标识不存在时保持不变 */
+    fun setActiveTimetable(timetableId: String) = mutate { data ->
+        if (data.timetables.none { it.id == timetableId }) data else data.copy(activeTimetableId = timetableId)
+    }
+
+    /*
+     * 新建课表并切换过去。给出复制源时连同其课程与课次生成新标识一并复制;
+     * 未给出复制源时创建仅带默认节次表的空课表。只读态下返回空。
+     */
+    fun addTimetable(duplicateOf: String? = null, name: String = ""): String? {
+        if (_readOnly.value) {
+            _writeError.value = READ_ONLY_MESSAGE
+            return null
+        }
+        val newTimetableId = newId(TIMETABLE_ID_PREFIX)
+        mutate { data ->
+            val source = duplicateOf?.let { id -> data.timetables.firstOrNull { it.id == id } }
+            val baseName = name.trim().ifEmpty {
+                source?.let { it.name + DUPLICATE_NAME_SUFFIX } ?: DEFAULT_NEW_TIMETABLE_NAME
+            }
+            val uniqueName = uniqueTimetableName(baseName, data.timetables.map { it.name }.toSet())
+            val timetable = source?.copy(id = newTimetableId, name = uniqueName) ?: Timetable(
+                id = newTimetableId,
+                name = uniqueName,
+                startEpochDay = WeekMath.startOfWeek(LocalDate.now()).toEpochDay(),
+                totalWeeks = Timetable.DEFAULT_TOTAL_WEEKS,
+                sections = defaultSections(),
+            )
+            if (source == null) {
+                return@mutate data.copy(
+                    activeTimetableId = newTimetableId,
+                    timetables = data.timetables + timetable,
+                )
+            }
+            val sourceCourses = data.courses.filter { it.timetableId == source.id }
+            val courseIds = sourceCourses.associate { it.id to newId(COURSE_ID_PREFIX) }
+            val copiedCourses = sourceCourses.map { course ->
+                course.copy(
+                    id = courseIds.getValue(course.id),
+                    timetableId = newTimetableId,
+                )
+            }
+            val copiedSessions = data.sessions
+                .filter { it.courseId in courseIds }
+                .map { session ->
+                    session.copy(
+                        id = newId(SESSION_ID_PREFIX),
+                        courseId = courseIds.getValue(session.courseId),
+                    )
+                }
+            data.copy(
+                activeTimetableId = newTimetableId,
+                timetables = data.timetables + timetable,
+                courses = data.courses + copiedCourses,
+                sessions = data.sessions + copiedSessions,
+            )
+        }
+        return newTimetableId
+    }
+
     /* 删除课表,连带删除其课程与课次并清空相关日程引用 */
     fun deleteTimetable(timetableId: String) = mutate { data ->
         if (data.timetables.none { it.id == timetableId }) return@mutate data
@@ -161,15 +238,67 @@ class SchedulerRepository(
         )
     }
 
+    /* 删除课表并返回撤销快照,供界面接撤销提示 */
+    fun deleteTimetableWithUndo(timetableId: String): TimetableDeletion? {
+        if (_readOnly.value) {
+            _writeError.value = READ_ONLY_MESSAGE
+            return null
+        }
+        val current = _data.value
+        val timetable = current.timetables.firstOrNull { it.id == timetableId } ?: return null
+        val courses = current.courses.filter { it.timetableId == timetableId }
+        val courseIds = courses.map { it.id }.toSet()
+        val deletion = TimetableDeletion(
+            timetable = timetable,
+            courses = courses,
+            sessions = current.sessions.filter { it.courseId in courseIds },
+            events = current.events.filter { it.courseId in courseIds },
+        )
+        deleteTimetable(timetableId)
+        return deletion
+    }
+
+    /* 撤销课表删除: 课表、课程、课次与日程的课程引用一并还原,已存在的不重复写入 */
+    fun restoreTimetable(deletion: TimetableDeletion) = mutate { data ->
+        if (data.timetables.any { it.id == deletion.timetable.id }) return@mutate data
+        data.copy(
+            timetables = data.timetables + deletion.timetable,
+            courses = data.courses + deletion.courses.filterNot { kept ->
+                data.courses.any { it.id == kept.id }
+            },
+            sessions = data.sessions + deletion.sessions.filterNot { kept ->
+                data.sessions.any { it.id == kept.id }
+            },
+            events = data.events.map { event ->
+                deletion.events.firstOrNull { it.id == event.id } ?: event
+            },
+        )
+    }
+
     /* 新增或替换课程,未知配色键归一到默认键 */
     fun upsertCourse(course: Course) = mutate { data ->
-        val normalized = course.copy(colorKey = CourseColorKey.normalize(course.colorKey))
+        val normalized = sanitizeCourse(data, course)
         val courses = if (data.courses.any { it.id == normalized.id }) {
             data.courses.map { if (it.id == normalized.id) normalized else it }
         } else {
             data.courses + normalized
         }
         data.copy(courses = courses)
+    }
+
+    /* 课程与其课次一次提交,避免两次独立写入被中断后出现半成品 */
+    fun saveCourse(course: Course, sessions: List<Session>) = mutate { data ->
+        val normalized = sanitizeCourse(data, course)
+        val courses = if (data.courses.any { it.id == normalized.id }) {
+            data.courses.map { if (it.id == normalized.id) normalized else it }
+        } else {
+            data.courses + normalized
+        }
+        val kept = data.sessions.filterNot { it.courseId == normalized.id }
+        val replaced = sessions.map { session ->
+            sanitizeSession(data.copy(courses = courses), session.copy(courseId = normalized.id))
+        }
+        data.copy(courses = courses, sessions = kept + replaced)
     }
 
     /* 删除课程,连带删除其课次并清空日程的课程引用 */
@@ -256,7 +385,7 @@ class SchedulerRepository(
 
     /* 更新界面偏好 */
     fun updateSettings(transform: (UserSettings) -> UserSettings) = mutate { data ->
-        data.copy(settings = transform(data.settings))
+        data.copy(settings = transform(data.settings).normalized())
     }
 
     /* 整表替换,供导入与撤销使用,一次原子落盘 */
@@ -341,6 +470,26 @@ class SchedulerRepository(
     private fun activeTimetableOf(data: AppData): Timetable? =
         data.timetables.firstOrNull { it.id == data.activeTimetableId } ?: data.timetables.firstOrNull()
 
+    /* 课程所属课表必须存在,未知配色键归一到默认键 */
+    private fun sanitizeCourse(data: AppData, course: Course): Course {
+        val timetableId = if (data.timetables.any { it.id == course.timetableId }) {
+            course.timetableId
+        } else {
+            data.activeTimetableId.ifEmpty { data.timetables.firstOrNull()?.id.orEmpty() }
+        }
+        val colorKey = CourseColorKey.normalize(course.colorKey)
+        if (timetableId == course.timetableId && colorKey == course.colorKey) return course
+        return course.copy(timetableId = timetableId, colorKey = colorKey)
+    }
+
+    /* 同名课表追加序号,保证名称可辨认 */
+    private fun uniqueTimetableName(base: String, used: Set<String>): String {
+        if (base !in used) return base
+        var index = 2
+        while (base + " " + index in used) index++
+        return base + " " + index
+    }
+
     /* 总周数截断到合法范围,节次序号按位置重建 */
     private fun sanitizeTimetable(timetable: Timetable): Timetable {
         val weeks = timetable.totalWeeks.coerceIn(Timetable.MIN_TOTAL_WEEKS, Timetable.MAX_TOTAL_WEEKS)
@@ -378,9 +527,15 @@ class SchedulerRepository(
 
     private companion object {
         const val ID_SEPARATOR: String = "-"
+        const val TIMETABLE_ID_PREFIX: String = "tt"
+        const val COURSE_ID_PREFIX: String = "c"
+        const val SESSION_ID_PREFIX: String = "sn"
         const val DEFAULT_TIMETABLE_ID: String = "tt-1"
         const val DEFAULT_TIMETABLE_NAME: String = "默认课表"
+        const val DEFAULT_NEW_TIMETABLE_NAME: String = "新课程表"
+        const val DUPLICATE_NAME_SUFFIX: String = " 副本"
         const val MINUTE_LIMIT: Int = 1440
+        const val LOAD_WAIT_TIMEOUT_MILLIS: Long = 5000L
 
         /* 只读态下的写入拒绝文案,由提示条展示 */
         const val READ_ONLY_MESSAGE: String = "数据来自更新版本,当前为只读模式,修改不会保存"

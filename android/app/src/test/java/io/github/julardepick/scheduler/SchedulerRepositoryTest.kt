@@ -8,6 +8,7 @@ import io.github.julardepick.scheduler.data.model.Session
 import io.github.julardepick.scheduler.data.model.Timetable
 import io.github.julardepick.scheduler.data.model.WeekParity
 import io.github.julardepick.scheduler.data.model.WeekSet
+import io.github.julardepick.scheduler.data.model.UserSettings
 import io.github.julardepick.scheduler.data.repository.SchedulerRepository
 import io.github.julardepick.scheduler.data.store.JsonFileStore
 import io.github.julardepick.scheduler.data.store.LoadResult
@@ -240,5 +241,93 @@ class SchedulerRepositoryTest {
             assertTrue(id.length > prefix.length + 1)
         }
         assertNotEquals(repository.newId("c"), repository.newId("c"))
+    }
+
+    @Test
+    fun addTimetableCreatesEmptyAndSwitches() {
+        val repository = newRepository()
+        val before = repository.data.value.timetables.size
+
+        val id = repository.addTimetable()!!
+
+        val data = repository.data.value
+        assertEquals(before + 1, data.timetables.size)
+        assertEquals(id, data.activeTimetableId)
+        assertTrue(data.timetables.first { it.id == id }.sections.isNotEmpty())
+        assertTrue(data.courses.isEmpty())
+    }
+
+    @Test
+    fun duplicateTimetableCopiesCoursesAndSessionsWithNewIds() {
+        val repository = newRepository()
+        val sourceId = timetableId(repository)
+        repository.upsertCourse(Course(id = "c1", timetableId = sourceId, name = "高等数学"))
+        repository.upsertSession(session("sn1", "c1"))
+
+        val copyId = repository.addTimetable(duplicateOf = sourceId)!!
+
+        val data = repository.data.value
+        assertEquals(copyId, data.activeTimetableId)
+        val copiedCourses = data.courses.filter { it.timetableId == copyId }
+        assertEquals(1, copiedCourses.size)
+        assertNotEquals("c1", copiedCourses.single().id)
+        val copiedSessions = data.sessions.filter { it.courseId == copiedCourses.single().id }
+        assertEquals(1, copiedSessions.size)
+        assertNotEquals("sn1", copiedSessions.single().id)
+        assertEquals(1, data.sessions.count { it.courseId == "c1" })
+    }
+
+    @Test
+    fun deleteTimetableWithUndoRestoresDataAndEventLinks() {
+        val repository = newRepository()
+        val originalId = timetableId(repository)
+        repository.upsertCourse(Course(id = "c1", timetableId = originalId, name = "高等数学"))
+        repository.upsertSession(session("sn1", "c1"))
+        repository.upsertEvent(ScheduleEvent(id = "e1", title = "交作业", epochDay = 1L, courseId = "c1"))
+        val copyId = repository.addTimetable()!!
+        repository.upsertCourse(Course(id = "c2", timetableId = copyId, name = "大学物理"))
+        repository.upsertSession(session("sn2", "c2"))
+
+        val deletion = repository.deleteTimetableWithUndo(copyId)!!
+
+        assertEquals(1, repository.data.value.timetables.size)
+        assertEquals(originalId, repository.data.value.activeTimetableId)
+        assertTrue(repository.data.value.courses.none { it.id == "c2" })
+
+        repository.restoreTimetable(deletion)
+
+        val restored = repository.data.value
+        assertTrue(restored.timetables.any { it.id == copyId })
+        assertTrue(restored.courses.any { it.id == "c2" })
+        assertTrue(restored.sessions.any { it.id == "sn2" })
+        assertEquals("c1", restored.events.single().courseId)
+    }
+
+    @Test
+    fun saveCourseReplacesSessionsInOneWrite() {
+        val repository = newRepository()
+        val timetable = timetableId(repository)
+        repository.upsertCourse(Course(id = "c1", timetableId = timetable, name = "高等数学"))
+        repository.upsertSession(session("stale", "c1"))
+        val before = repository.changeCount.value
+
+        repository.saveCourse(
+            Course(id = "c1", timetableId = timetable, name = "高等数学", teacher = "张老师"),
+            listOf(session("fresh", "c1", weekday = 3)),
+        )
+
+        assertEquals(before + 1, repository.changeCount.value)
+        assertEquals(listOf("fresh"), repository.data.value.sessions.map { it.id })
+        assertEquals("张老师", repository.data.value.courses.single().teacher)
+    }
+
+    @Test
+    fun reminderLeadIsNormalizedOnUpdate() {
+        val repository = newRepository()
+
+        repository.updateSettings { it.copy(reminderLeadMinutes = 17) }
+
+        assertEquals(15, repository.data.value.settings.reminderLeadMinutes)
+        assertEquals(UserSettings.DEFAULT_REMINDER_LEAD_MINUTES, UserSettings().reminderLeadMinutes)
     }
 }
