@@ -25,6 +25,13 @@ import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 
+/* 课程删除的撤销快照,课程、课次与引用该课程的日程一并留存 */
+data class CourseDeletion(
+    val course: Course,
+    val sessions: List<Session>,
+    val events: List<ScheduleEvent>,
+)
+
 /*
  * 全部业务数据的唯一写入口。内存状态先行更新,随后经同一把互斥锁与同一条落盘通路持久化;
  * 密集编辑只落最新状态,写入失败保留内存状态并暴露失败标记。
@@ -60,10 +67,20 @@ class SchedulerRepository(
     /* 最近一次落盘失败原因,成功后清空 */
     val writeError: StateFlow<String?> = _writeError.asStateFlow()
 
+    private val _readOnly = MutableStateFlow(false)
+
+    /* 主文件版本高于本应用时为真,期间拒绝一切写入,避免覆盖用户在新版本中的数据 */
+    val readOnly: StateFlow<Boolean> = _readOnly.asStateFlow()
+
+    /* 被拒收文件的版本号,清空数据时据此命名另存副本 */
+    private var rejectedVersion: Int? = null
+
     /* 读取主文件并发布加载结论,不可读时以空数据启动 */
     suspend fun load(): LoadResult = writeGate.withLock {
         val result = store.load()
         _loadResult.value = result
+        rejectedVersion = (result as? LoadResult.UnsupportedVersion)?.version
+        _readOnly.value = rejectedVersion != null
         _data.value = withDefaultTimetable(dataOf(result))
         result
     }
@@ -76,6 +93,27 @@ class SchedulerRepository(
     /* 按需备份当前主文件,供导入替换等需要留档的场景使用 */
     suspend fun backupNow(version: Int = AppData.CURRENT_SCHEMA_VERSION): File? =
         writeGate.withLock { store.backupNow(version) }
+
+    /*
+     * 版本过高时的唯一出路: 先把原文件另存到损坏目录,再以空数据重新开始;
+     * 另存失败时保持只读,宁可不可用也不覆盖用户数据。
+     */
+    suspend fun resetRejectedData(): File? {
+        val version = rejectedVersion ?: return null
+        val archived = store.archiveRejected(version)
+        if (archived == null) {
+            _writeError.value = READ_ONLY_MESSAGE
+            return null
+        }
+        writeGate.withLock {
+            _readOnly.value = false
+            rejectedVersion = null
+            _loadResult.value = LoadResult.Missing(null)
+            _writeError.value = null
+            _data.value = withDefaultTimetable(emptyData())
+        }
+        return archived
+    }
 
     /* 只读快照,供非界面消费者一次性读取 */
     fun snapshot(): AppData = _data.value
@@ -143,6 +181,36 @@ class SchedulerRepository(
         )
     }
 
+    /* 删除课程并返回撤销快照,供界面接撤销提示 */
+    fun deleteCourseWithUndo(courseId: String): CourseDeletion? {
+        val current = _data.value
+        val course = current.courses.firstOrNull { it.id == courseId } ?: return null
+        val deletion = CourseDeletion(
+            course = course,
+            sessions = current.sessions.filter { it.courseId == courseId },
+            events = current.events.filter { it.courseId == courseId },
+        )
+        deleteCourse(courseId)
+        return deletion
+    }
+
+    /* 撤销课程删除: 课程、课次与日程的课程引用一并还原,已存在的不重复写入 */
+    fun restoreCourse(deletion: CourseDeletion) = mutate { data ->
+        data.copy(
+            courses = if (data.courses.any { it.id == deletion.course.id }) {
+                data.courses
+            } else {
+                data.courses + deletion.course
+            },
+            sessions = data.sessions + deletion.sessions.filterNot { kept ->
+                data.sessions.any { it.id == kept.id }
+            },
+            events = data.events.map { event ->
+                deletion.events.firstOrNull { it.id == event.id } ?: event
+            },
+        )
+    }
+
     /* 新增或替换课次,取值收敛到合法范围 */
     fun upsertSession(session: Session) = mutate { data ->
         val normalized = sanitizeSession(data, session)
@@ -198,11 +266,30 @@ class SchedulerRepository(
 
     /* 内存先行更新并提交落盘,内容未变化时不产生写入 */
     private fun mutate(transform: (AppData) -> AppData) {
+        if (_readOnly.value) {
+            _writeError.value = READ_ONLY_MESSAGE
+            return
+        }
         val current = _data.value
         val updated = transform(current)
         if (updated == current) return
         _data.value = updated
         pending.set(updated)
+        flush()
+    }
+
+    /* 落盘失败后由提示条的重试动作触发,重新提交当前内存状态 */
+    fun retryWrite() {
+        if (_readOnly.value) {
+            _writeError.value = READ_ONLY_MESSAGE
+            return
+        }
+        pending.set(_data.value)
+        flush()
+    }
+
+    /* 串行落盘,队列中只保留最新状态;失败时保留内存状态并暴露原因 */
+    private fun flush() {
         scope.launch {
             writeGate.withLock {
                 while (true) {
@@ -294,5 +381,8 @@ class SchedulerRepository(
         const val DEFAULT_TIMETABLE_ID: String = "tt-1"
         const val DEFAULT_TIMETABLE_NAME: String = "默认课表"
         const val MINUTE_LIMIT: Int = 1440
+
+        /* 只读态下的写入拒绝文案,由提示条展示 */
+        const val READ_ONLY_MESSAGE: String = "数据来自更新版本,当前为只读模式,修改不会保存"
     }
 }

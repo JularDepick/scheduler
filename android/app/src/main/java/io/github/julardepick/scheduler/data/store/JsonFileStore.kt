@@ -139,6 +139,9 @@ class JsonFileStore(
     /* 最近一次日常备份的日期,用于判定当日首次写入 */
     private var backupDay: Long? = null
 
+    /* 主文件已判定损坏: 回退后的首次写入不得再把它备份进备份目录,否则会挤掉可用备份 */
+    private var mainFileSuspect: Boolean = false
+
     suspend fun load(): LoadResult = gate.withLock { loadLocked() }
 
     /* 同步读取,只供构造期等无法挂起的场景使用,界面不得调用 */
@@ -166,6 +169,28 @@ class JsonFileStore(
     /* 按需备份当前主文件,供导入替换等需要显式留档的场景使用 */
     suspend fun backupNow(version: Int = AppData.CURRENT_SCHEMA_VERSION): File? = gate.withLock {
         backups.backup(layout.mainFile, version)
+    }
+
+    /*
+     * 版本过高被拒收时把主文件另存到损坏目录,成功后才允许以空数据开始;
+     * 另存为复制后删除,主路径因此不再残留无法读取的文件。
+     */
+    suspend fun archiveRejected(version: Int): File? = gate.withLock {
+        val main = layout.mainFile
+        if (!main.isFile) return@withLock null
+        if (!layout.ensureDirectories()) return@withLock null
+        runCatching {
+            var target = layout.rejectedFile(version, layout.timestamp(clock()))
+            var attempt = 1
+            while (target.exists()) {
+                val stamp = layout.timestamp(clock())
+                target = File(layout.corruptDir, "${StorageLayout.MAIN_BASE}.v$version-$stamp-$attempt.json")
+                attempt++
+            }
+            main.copyTo(target, overwrite = false)
+            main.delete()
+            target
+        }.getOrNull()
     }
 
     private fun loadLocked(): LoadResult {
@@ -222,6 +247,7 @@ class JsonFileStore(
 
     /* 回退只读备份,不在失败路径上写主文件 */
     private fun recover(corruptFile: File?, diagnostics: MutableList<Diagnostic>): LoadResult {
+        mainFileSuspect = true
         backups.newest(MAX_RECOVERY_CANDIDATES).forEach { file ->
             val text = runCatching { file.readText() }.getOrNull() ?: return@forEach
             val root = (runCatching { json.parseToJsonElement(text) }.getOrNull() as? JsonObject)
@@ -371,7 +397,8 @@ class JsonFileStore(
         if (!layout.ensureDirectories()) {
             return SaveResult.Failed(StoreCodes.WRITE, "数据目录不可用")
         }
-        if (backupBefore && layout.mainFile.isFile && backupDue()) {
+        /* 主文件可疑时跳过备份,先让好数据覆盖它,下一次写入再恢复日常备份节奏 */
+        if (backupBefore && !mainFileSuspect && layout.mainFile.isFile && backupDue()) {
             val backup = backups.backup(layout.mainFile, data.schemaVersion)
             if (backup != null) backupDay = today()
         }
@@ -386,7 +413,10 @@ class JsonFileStore(
             if (temp.isFile) temp.delete()
             return SaveResult.Failed(StoreCodes.WRITE, e.message ?: "临时文件写入失败")
         }
-        if (replaceFile(temp, layout.mainFile)) return SaveResult.Written
+        if (replaceFile(temp, layout.mainFile)) {
+            mainFileSuspect = false
+            return SaveResult.Written
+        }
         return SaveResult.Failed(StoreCodes.WRITE, "重命名覆盖失败,主文件保持原样")
     }
 
@@ -444,7 +474,7 @@ class JsonFileStore(
 
     private companion object {
         /* 读取回退的候选备份份数 */
-        const val MAX_RECOVERY_CANDIDATES: Int = 2
+        const val MAX_RECOVERY_CANDIDATES: Int = BackupRotator.DEFAULT_KEEP
         const val ROLLBACK_SUFFIX: String = ".rollback"
     }
 }

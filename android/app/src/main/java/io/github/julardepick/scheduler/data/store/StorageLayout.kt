@@ -33,6 +33,10 @@ class StorageLayout(val root: File) {
 
     fun corruptFile(stamp: String): File = File(corruptDir, "$MAIN_BASE.$stamp.json")
 
+    /* 版本过高被拒收时的另存命名,含源版本号便于辨认来源 */
+    fun rejectedFile(version: Int, stamp: String): File =
+        File(corruptDir, "$MAIN_BASE.v$version-$stamp.json")
+
     /* 目录按需创建,已存在视为成功 */
     fun ensureDirectories(): Boolean {
         val dirs = listOf(root, backupDir, corruptDir, attachmentsDir)
