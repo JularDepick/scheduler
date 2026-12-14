@@ -1,5 +1,6 @@
 package io.github.julardepick.scheduler.ui.agenda
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
 import io.github.julardepick.scheduler.ui.components.DatePickerPanel
 import io.github.julardepick.scheduler.ui.components.TextInput
 import io.github.julardepick.scheduler.ui.components.TimePickerPanel
+import io.github.julardepick.scheduler.ui.components.rememberPressedColor
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
@@ -71,6 +73,7 @@ fun EventEditDialog(
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var timeTarget by rememberSaveable { mutableStateOf<TimeTarget?>(null) }
     var choosingCourse by rememberSaveable { mutableStateOf(false) }
+    var confirmingDiscard by rememberSaveable { mutableStateOf(false) }
 
     val courseName = courses.firstOrNull { it.id == courseId }?.name
     val titleError = if (titleTouched && title.isBlank()) ERROR_TITLE_BLANK else null
@@ -97,9 +100,22 @@ fun EventEditDialog(
         )
     }
 
+    /* 草稿与原值不一致即视为脏,关闭前需要确认 */
+    val draftDirty = title != initial?.title.orEmpty() ||
+        epochDay != (initial?.epochDay ?: defaultEpochDay) ||
+        allDay != (initial?.isAllDay ?: false) ||
+        startMinute != (initial?.startMinute ?: DEFAULT_START_MINUTE) ||
+        endMinute != (initial?.endMinute ?: DEFAULT_END_MINUTE) ||
+        note != initial?.note.orEmpty() ||
+        courseId != initial?.courseId
+
+    fun requestDismiss() {
+        if (draftDirty) confirmingDiscard = true else onDismiss()
+    }
+
     AppDialog(
         title = if (initial == null) "新增日程" else "编辑日程",
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestDismiss() },
         confirmLabel = "保存",
         onConfirm = { submit() },
         confirmEnabled = title.isNotBlank() && timeError == null,
@@ -238,6 +254,27 @@ fun EventEditDialog(
             }
         }
     }
+
+    /* 关闭前拦截: 草稿与原值不一致时先确认,与课程页、课次页保持同一套行为 */
+    if (confirmingDiscard) {
+        AppDialog(
+            title = "放弃未保存的内容",
+            onDismissRequest = { confirmingDiscard = false },
+            confirmLabel = "放弃",
+            onConfirm = {
+                confirmingDiscard = false
+                onDismiss()
+            },
+            dismissLabel = "继续编辑",
+            destructive = true,
+        ) {
+            Text(
+                text = "日程还没有保存,离开后填写的内容不会保留。",
+                style = typography.caption,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 /* 表单行,标签在左取值在右,整行可点,命中区 48dp */
@@ -245,12 +282,15 @@ fun EventEditDialog(
 private fun FieldRow(label: String, value: String, onClick: () -> Unit) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressedColor = rememberPressedColor(interaction)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = Control.touchTarget)
+            .background(pressedColor)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,

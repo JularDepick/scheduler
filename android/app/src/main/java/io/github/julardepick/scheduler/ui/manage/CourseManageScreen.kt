@@ -115,8 +115,16 @@ fun CourseManageScreen(
                         summary = summary,
                         onClick = { onEditCourse(summary.course.id) },
                         onDelete = {
-                            repository.deleteCourse(summary.course.id)
-                            message.show("已删除课程")
+                            val deletion = repository.deleteCourseWithUndo(summary.course.id)
+                            if (deletion == null) {
+                                message.show("课程已不存在")
+                            } else {
+                                message.showUndo(
+                                    text = "已删除课程「" + deletion.course.name + "」与 " +
+                                        deletion.sessions.size + " 个课次",
+                                    onUndo = { repository.restoreCourse(deletion) },
+                                )
+                            }
                         },
                     )
                     AppDivider()
@@ -150,6 +158,8 @@ private fun CourseRow(
         onClick = onClick,
         onClickLabel = EDIT_LABEL,
         minHeight = ROW_MIN_HEIGHT,
+        /* 行尾删除是独立动作,不并入整行语义,否则读屏只能聚焦整行 */
+        mergeSemantics = false,
         trailing = {
             ConfirmActionButton(
                 label = DELETE_LABEL,

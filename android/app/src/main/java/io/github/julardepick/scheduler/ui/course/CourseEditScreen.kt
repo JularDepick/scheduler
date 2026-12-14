@@ -94,7 +94,8 @@ private fun CourseEditor(
     val initialCourse = remember(courseId) {
         courseId?.let { TimetableQuery.courseOf(repository.snapshot(), it) }
     }
-    val targetId = remember(courseId) { courseId ?: repository.newId(COURSE_ID_PREFIX) }
+    /* 新增课程的标识也要跨重建保持,否则旋转后草稿与基准对不上 */
+    val targetId = rememberSaveable(courseId) { courseId ?: repository.newId(COURSE_ID_PREFIX) }
     /* 新增课程时先给一个默认课次, 保存后即可在课表上看到, 不至于存出一门没有课次的空课程 */
     val initialSessions = remember(courseId) {
         if (courseId == null) {
@@ -113,6 +114,11 @@ private fun CourseEditor(
         }
     }
     val sessions = rememberSaveable(courseId, saver = FormDraft.sessionListSaver) {
+        mutableStateListOf<Session>().apply { addAll(initialSessions) }
+    }
+
+    /* 初始课次同样跨重建保持,作为脏判定的基准,避免旋转后被误判为有未保存修改 */
+    val baselineSessions = rememberSaveable(courseId, saver = FormDraft.sessionListSaver) {
         mutableStateListOf<Session>().apply { addAll(initialSessions) }
     }
 
@@ -145,7 +151,7 @@ private fun CourseEditor(
         )
     }
     val dirty = listOf(name, shortName, teacher, note) != baseline ||
-        sessions.toList() != initialSessions
+        sessions.toList() != baselineSessions.toList()
     val nameError = if (nameTouched && name.isBlank()) "课程名不能为空" else null
     val canSave = name.isNotBlank()
     val orderedSessions = sessions.sortedWith(
@@ -312,9 +318,15 @@ private fun CourseEditor(
                         label = DELETE_COURSE_LABEL,
                         confirmLabel = CONFIRM_DELETE_LABEL,
                         onConfirm = {
-                            repository.deleteCourse(targetId)
-                            message.show("已删除课程")
+                            val deletion = repository.deleteCourseWithUndo(targetId)
                             onDone()
+                            if (deletion != null) {
+                                message.showUndo(
+                                    text = "已删除课程「" + deletion.course.name + "」与 " +
+                                        deletion.sessions.size + " 个课次",
+                                    onUndo = { repository.restoreCourse(deletion) },
+                                )
+                            }
                         },
                         icon = Icons.Default.Delete,
                     )
@@ -347,4 +359,3 @@ private const val ADD_SESSION_LABEL = "添加课次"
 private const val EDIT_SESSION_LABEL = "编辑课次"
 private const val DELETE_COURSE_LABEL = "删除课程"
 private const val CONFIRM_DELETE_LABEL = "确认删除"
-

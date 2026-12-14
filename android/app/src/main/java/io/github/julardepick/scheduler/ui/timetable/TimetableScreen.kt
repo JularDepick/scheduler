@@ -150,9 +150,17 @@ fun TimetableScreen(
                 onEditCourse(course.id)
             },
             onDelete = {
-                repository.deleteCourse(course.id)
+                val deletion = repository.deleteCourseWithUndo(course.id)
                 selected = null
-                message.show("已删除课程")
+                if (deletion == null) {
+                    message.show("课程已不存在")
+                } else {
+                    message.showUndo(
+                        text = "已删除课程「" + deletion.course.name + "」与 " +
+                            deletion.sessions.size + " 个课次",
+                        onUndo = { repository.restoreCourse(deletion) },
+                    )
+                }
             },
         )
     }

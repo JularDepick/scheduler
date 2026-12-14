@@ -60,6 +60,7 @@ import io.github.julardepick.scheduler.ui.components.AppTopBar
 import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
 import io.github.julardepick.scheduler.ui.components.EmptyHint
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
+import io.github.julardepick.scheduler.ui.components.rememberPressedColor
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
@@ -199,10 +200,9 @@ fun ImportScreen(
                         if (applied.applied) {
                             result = applied
                             draft = null
-                            message.show(
+                            message.showUndo(
                                 text = applied.message.ifBlank { "导入完成" },
-                                actionLabel = "撤销",
-                                onAction = { undoImport(importService, scope, message) },
+                                onUndo = { undoImport(importService, scope, message) },
                             )
                         } else {
                             message.show(applied.message.ifBlank { "导入未写入" })
@@ -484,14 +484,17 @@ private fun StrategyRow(
 ) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressedColor = rememberPressedColor(interaction)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = Control.touchTarget)
             .background(if (selected) colors.todayTint else Color.Transparent)
+            .background(pressedColor)
             .selectable(
                 selected = selected,
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 role = Role.RadioButton,
                 onClick = onSelect,

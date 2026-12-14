@@ -3,6 +3,7 @@ package io.github.julardepick.scheduler.ui.course
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -40,6 +42,7 @@ import io.github.julardepick.scheduler.ui.components.Segment
 import io.github.julardepick.scheduler.ui.components.SegmentedControl
 import io.github.julardepick.scheduler.ui.components.SelectableCell
 import io.github.julardepick.scheduler.ui.components.TextInput
+import io.github.julardepick.scheduler.ui.components.rememberPressedColor
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalCourseColors
@@ -271,11 +274,16 @@ private fun Stepper(
 @Composable
 private fun StepButton(label: String, enabled: Boolean, onClick: () -> Unit) {
     val colors = LocalSemanticColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressedColor = rememberPressedColor(interaction)
     Box(
         modifier = Modifier
             .size(Control.touchTarget)
             .clip(RoundedCornerShape(Radii.control))
+            .background(pressedColor)
             .clickable(
+                interactionSource = interaction,
+                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
@@ -315,11 +323,16 @@ fun ColorKeyField(colorKey: String, onChange: (String) -> Unit, modifier: Modifi
         courseColors.keys.forEach { key ->
             val set = courseColors[key]
             val selected = key == selectedKey
+            val interaction = remember(key) { MutableInteractionSource() }
+            val pressedColor = rememberPressedColor(interaction)
             Box(
                 modifier = Modifier
                     .size(Control.touchTarget)
                     .clip(CircleShape)
+                    .background(pressedColor)
                     .clickable(
+                        interactionSource = interaction,
+                        indication = null,
                         role = Role.RadioButton,
                         onClickLabel = COLOR_LABEL,
                         onClick = { onChange(key) },

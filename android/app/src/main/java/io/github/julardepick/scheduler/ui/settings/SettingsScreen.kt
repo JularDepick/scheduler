@@ -69,7 +69,6 @@ import io.github.julardepick.scheduler.ui.components.AppPanel
 import io.github.julardepick.scheduler.ui.components.AppSwitch
 import io.github.julardepick.scheduler.ui.components.AppTextButton
 import io.github.julardepick.scheduler.ui.components.AppTextTone
-import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
 import io.github.julardepick.scheduler.ui.components.MessageTone
 import io.github.julardepick.scheduler.ui.components.Segment
@@ -122,8 +121,12 @@ fun loadNoticeOf(result: LoadResult?): LoadNotice? = when (result) {
     is LoadResult.UnsupportedVersion -> LoadNotice(
         level = LoadNoticeLevel.ERROR,
         title = "数据来自更新版本",
-        detail = "文件版本为 " + result.version + ",高于本应用支持的版本,已拒绝读取,原文件保留。",
-        facts = listOf("安装更新版本后可直接读取,或在设置页清空数据后重新开始"),
+        detail = "文件版本为 " + result.version +
+            ",高于本应用支持的版本,已拒绝读取。为避免覆盖,当前为只读模式,任何修改都不会保存。",
+        facts = listOf(
+            "原文件未改动,安装更新版本后可直接读取",
+            "或在设置页清空数据: 会先把原文件另存到 corrupt 目录,再以空数据开始",
+        ),
     )
 
     is LoadResult.Missing -> if (result.corruptFile == null && result.diagnostics.isEmpty()) {
@@ -154,6 +157,7 @@ fun SettingsScreen(
     val data by repository.data.collectAsState()
     val loadResult by repository.loadResult.collectAsState()
     val changeCount by repository.changeCount.collectAsState()
+    val readOnly by repository.readOnly.collectAsState()
     val message = LocalAppMessage.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -166,6 +170,7 @@ fun SettingsScreen(
     var pickingStartDate by rememberSaveable { mutableStateOf(false) }
     var choosingFormat by rememberSaveable { mutableStateOf(false) }
     var clearingData by rememberSaveable { mutableStateOf(false) }
+    var deletingSection by rememberSaveable { mutableStateOf(false) }
     var exportRequest by remember { mutableStateOf<ScheduleCodec?>(null) }
     var pendingExport by remember { mutableStateOf<CodecWrite?>(null) }
     var pendingCodecId by remember { mutableStateOf<String?>(null) }
@@ -267,14 +272,8 @@ fun SettingsScreen(
                         when {
                             current.isEmpty() -> message.show("没有可删除的节次")
                             current.size <= 1 -> message.show("至少保留一节")
-                            else -> {
-                                repository.updateTimetable { it.copy(sections = it.sections.dropLast(1)) }
-                                message.show(
-                                    text = "已删除第 " + current.size + " 节",
-                                    actionLabel = "撤销",
-                                    onAction = { repository.updateTimetable { it.copy(sections = current) } },
-                                )
-                            }
+                            /* 结构性删除先给出影响条数,再由弹层确认 */
+                            else -> deletingSection = true
                         }
                     },
                 )
@@ -360,21 +359,65 @@ fun SettingsScreen(
             courseCount = data.courses.size,
             sessionCount = data.sessions.size,
             eventCount = data.events.size,
+            rejected = readOnly,
             onDismiss = { clearingData = false },
             onConfirm = {
                 val previous = repository.snapshot()
-                repository.replaceAll(
-                    previous.copy(courses = emptyList(), sessions = emptyList(), events = emptyList()),
-                )
                 clearingData = false
-                message.show(
-                    text = "已清空 课程 " + previous.courses.size + " 门、课次 " +
-                        previous.sessions.size + " 条、日程 " + previous.events.size + " 条",
-                    actionLabel = "撤销",
-                    onAction = { repository.replaceAll(previous) },
-                )
+                if (readOnly) {
+                    /* 只读态下清空即另存原文件后重新开始,不提供撤销 */
+                    scope.launch {
+                        val archived = repository.resetRejectedData()
+                        if (archived != null) {
+                            message.show("已清空数据,原文件已另存为 " + archived.name)
+                        } else {
+                            message.show(
+                                text = "清空失败: 原文件未能另存,数据保持不变",
+                                tone = MessageTone.Danger,
+                            )
+                        }
+                    }
+                } else {
+                    repository.replaceAll(
+                        previous.copy(courses = emptyList(), sessions = emptyList(), events = emptyList()),
+                    )
+                    message.showUndo(
+                        text = "已清空 课程 " + previous.courses.size + " 门、课次 " +
+                            previous.sessions.size + " 条、日程 " + previous.events.size + " 条",
+                        onUndo = { repository.replaceAll(previous) },
+                    )
+                }
             },
         )
+    }
+
+    /* 删除末节: 写明受影响的课次条数,删除后仍可撤销 */
+    if (deletingSection) {
+        val current = timetable?.sections.orEmpty()
+        val lastIndex = current.lastOrNull()?.index ?: 0
+        val courseIds = data.courses.filter { it.timetableId == timetable?.id }.map { it.id }.toSet()
+        val affected = data.sessions.count { it.courseId in courseIds && it.endSection >= lastIndex }
+        AppDialog(
+            title = "删除末节",
+            onDismissRequest = { deletingSection = false },
+            confirmLabel = "删除",
+            onConfirm = {
+                deletingSection = false
+                repository.updateTimetable { it.copy(sections = it.sections.dropLast(1)) }
+                message.showUndo(
+                    text = "已删除第 " + lastIndex + " 节,涉及课次 " + affected + " 条",
+                    onUndo = { repository.updateTimetable { it.copy(sections = current) } },
+                )
+            },
+            destructive = true,
+        ) {
+            Text(
+                text = "将删除第 " + lastIndex + " 节。落在该节的 " + affected +
+                    " 条课次会失去对应节次时间,并在网格中挤到最后一节。",
+                style = LocalAppTypography.current.caption,
+                color = colors.onSurface,
+            )
+        }
     }
 }
 
@@ -614,7 +657,7 @@ private fun ColumnScope.SectionTimeSection(
     ) {
         AppTextButton(label = "添加节次", onClick = onAdd, tone = AppTextTone.Accent)
         Spacer(modifier = Modifier.weight(1f))
-        ConfirmActionButton(label = "删除末节", confirmLabel = "确认删除", onConfirm = onDeleteLast)
+        AppTextButton(label = "删除末节", onClick = onDeleteLast, tone = AppTextTone.Danger)
     }
 }
 
@@ -795,6 +838,7 @@ private fun ClearDataDialog(
     courseCount: Int,
     sessionCount: Int,
     eventCount: Int,
+    rejected: Boolean,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -811,8 +855,13 @@ private fun ClearDataDialog(
         destructive = true,
     ) {
         Text(
-            text = "将删除 课程 " + courseCount + " 门、课次 " + sessionCount +
-                " 条、日程 " + eventCount + " 条,学期设置与节次时间保留。",
+            text = if (rejected) {
+                "当前数据文件来自更新版本,无法读取。清空会先把原文件另存到 corrupt 目录," +
+                    "再以空数据重新开始,原文件不会被删除。"
+            } else {
+                "将删除 课程 " + courseCount + " 门、课次 " + sessionCount +
+                    " 条、日程 " + eventCount + " 条,学期设置与节次时间保留。"
+            },
             style = typography.caption,
             color = colors.onSurface,
         )

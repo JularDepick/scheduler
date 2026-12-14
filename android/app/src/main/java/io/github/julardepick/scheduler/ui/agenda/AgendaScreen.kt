@@ -54,6 +54,7 @@ import io.github.julardepick.scheduler.ui.components.AppIconButton
 import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
 import io.github.julardepick.scheduler.ui.components.EmptyHint
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
+import io.github.julardepick.scheduler.ui.components.rememberPressedColor
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import io.github.julardepick.scheduler.ui.theme.Control
@@ -112,7 +113,10 @@ fun AgendaScreen(
         menuEventId = null
         editorOpen = false
         editorEventId = null
-        message.show("已删除日程", "撤销", { repository.upsertEvent(event) })
+        message.showUndo(
+            text = "已删除日程「" + event.title + "」",
+            onUndo = { repository.upsertEvent(event) },
+        )
     }
 
     Column(
@@ -295,12 +299,15 @@ private fun EventRow(
 ) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressedColor = rememberPressedColor(interaction)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = Control.rowHeight)
+            .background(pressedColor)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClickLabel = "编辑日程",
@@ -344,12 +351,14 @@ private fun EventRow(
 @Composable
 private fun DoneMark(done: Boolean, onToggle: (Boolean) -> Unit) {
     val colors = LocalSemanticColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressedColor = rememberPressedColor(interaction)
     Box(
         modifier = Modifier
             .size(Control.touchTarget)
             .toggleable(
                 value = done,
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 role = Role.Checkbox,
                 onValueChange = onToggle,
@@ -361,6 +370,7 @@ private fun DoneMark(done: Boolean, onToggle: (Boolean) -> Unit) {
             modifier = Modifier
                 .size(MARK_SIZE)
                 .background(if (done) colors.accentToday else Color.Transparent, CircleShape)
+                .background(pressedColor, CircleShape)
                 .border(StrokeWidth.focus, if (done) colors.accentToday else colors.outline, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
