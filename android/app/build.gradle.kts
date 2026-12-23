@@ -51,21 +51,24 @@ android {
         }
     }
 
-/* 缺少签名变量时明确失败, 避免静默产出无法升级的未签名包 */
-tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
-    doFirst {
-        check(releaseSigningReady) {
-            "未配置发布签名: 请设置 SCHEDULER_KEYSTORE_FILE、SCHEDULER_KEYSTORE_PASSWORD、" +
-                "SCHEDULER_KEY_ALIAS、SCHEDULER_KEY_PASSWORD"
-        }
-    }
-}
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
     buildFeatures {
         compose = true
+    }
+}
+
+/* 缺少签名变量时明确失败, 避免静默产出无法升级的未签名包 */
+val signingReady = releaseSigningReady
+tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+    val ready = signingReady
+    doFirst {
+        check(ready) {
+            "未配置发布签名: 请设置 SCHEDULER_KEYSTORE_FILE、SCHEDULER_KEYSTORE_PASSWORD、" +
+                "SCHEDULER_KEY_ALIAS、SCHEDULER_KEY_PASSWORD"
+        }
     }
 }
 

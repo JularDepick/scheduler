@@ -1,14 +1,17 @@
 package io.github.julardepick.scheduler.reminder
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import io.github.julardepick.scheduler.MainActivity
 import io.github.julardepick.scheduler.R
 import io.github.julardepick.scheduler.SchedulerApplication
@@ -36,6 +39,13 @@ class ReminderReceiver : BroadcastReceiver() {
         val courseName = intent.getStringExtra(ReminderScheduler.EXTRA_COURSE_NAME) ?: return
         ensureChannel(context)
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        /* Android 13 起需先确认通知权限, 权限被撤回时安静跳过而不是发送失败 */
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         val startMinute = intent.getIntExtra(ReminderScheduler.EXTRA_START_MINUTE, 0)
         val endMinute = intent.getIntExtra(ReminderScheduler.EXTRA_END_MINUTE, 0)
         val startSection = intent.getIntExtra(ReminderScheduler.EXTRA_START_SECTION, 0)
