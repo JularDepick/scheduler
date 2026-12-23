@@ -2,6 +2,10 @@ package io.github.julardepick.scheduler.data.import
 
 import io.github.julardepick.scheduler.data.export.ExportService
 import io.github.julardepick.scheduler.data.model.Course
+import io.github.julardepick.scheduler.data.model.ScheduleEvent
+import io.github.julardepick.scheduler.data.model.Session
+import io.github.julardepick.scheduler.data.model.Timetable
+import io.github.julardepick.scheduler.data.model.WeekSet
 import io.github.julardepick.scheduler.data.repository.SchedulerRepository
 import io.github.julardepick.scheduler.data.store.JsonFileStore
 import io.github.julardepick.scheduler.data.store.StorageLayout
@@ -205,6 +209,41 @@ class ImportServiceTest {
         assertEquals(ImportService.UNKNOWN_SOURCE_LABEL, draft.sourceLabel)
         assertTrue(draft.blocking.isNotEmpty())
         assertNull(draft.draftData)
+    }
+
+    @Test
+    fun mergeClearsEventsReferencingSkippedCourses() = runBlocking {
+        val tableId = repository.data.value.timetables.first().id
+        val incoming = io.github.julardepick.scheduler.data.model.AppData(
+            timetables = emptyList(),
+            courses = listOf(Course(id = "c-blank", timetableId = tableId, name = " ")),
+            sessions = emptyList(),
+            events = listOf(ScheduleEvent("e-1", "测验", 20000, courseId = "c-blank")),
+            activeTimetableId = tableId,
+        )
+        val draft = ImportDraft("test", "测试", incoming, emptyList())
+        val result = service.apply(service.preview(draft, ImportStrategy.MERGE))
+
+        assertTrue(result.applied)
+        assertNull(repository.snapshot().events.single().courseId)
+    }
+
+    @Test
+    fun overwriteDropsSessionsAndEventLinksForBlankCourses() = runBlocking {
+        val tableId = repository.data.value.timetables.first().id
+        val incoming = io.github.julardepick.scheduler.data.model.AppData(
+            timetables = listOf(Timetable(id = tableId, name = "课表", startEpochDay = 20000, totalWeeks = 16)),
+            courses = listOf(Course(id = "c-blank", timetableId = tableId, name = " ")),
+            sessions = listOf(Session("sn-1", "c-blank", 1, 1, 1, WeekSet(1, 16))),
+            events = listOf(ScheduleEvent("e-1", "测验", 20000, courseId = "c-blank")),
+            activeTimetableId = tableId,
+        )
+        val draft = ImportDraft("test", "测试", incoming, emptyList())
+        val result = service.apply(service.preview(draft, ImportStrategy.OVERWRITE))
+
+        assertTrue(result.applied)
+        assertTrue(repository.snapshot().sessions.isEmpty())
+        assertNull(repository.snapshot().events.single().courseId)
     }
 
     private fun registry(): CodecRegistry = CodecRegistry(

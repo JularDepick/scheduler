@@ -142,7 +142,8 @@ class ImportService(
             }
         }
         val events = incoming.events.map { event ->
-            event.copy(id = eventMap.getValue(event.id), courseId = event.courseId?.let { courseMap[it] })
+            val rewritten = event.courseId?.let { courseMap[it] }
+            event.copy(id = eventMap.getValue(event.id), courseId = rewritten?.takeIf { it in courseIdSet })
         }
         val data = current.copy(
             timetables = current.timetables + timetables,
@@ -167,6 +168,7 @@ class ImportService(
         val sessionIds = current.sessions.map { it.id }.toSet()
         val eventIds = current.events.map { it.id }.toSet()
         val coursesIncoming = incoming.courses.filter { it.name.isNotBlank() }
+        val validCourseIds = coursesIncoming.map { it.id }.toSet()
         val overwrittenCourseIds = coursesIncoming.map { it.id }.filter { it in courseIds }.toSet()
         val newTimetables = incoming.timetables.filter { it.id !in timetableIds }
         val timetables = current.timetables.map { existing ->
@@ -176,12 +178,21 @@ class ImportService(
             coursesIncoming.firstOrNull { it.id == existing.id } ?: existing
         } + coursesIncoming.filter { it.id !in courseIds }
         val incomingSessionIds = incoming.sessions.map { it.id }.toSet()
+        val sessionsIncoming = incoming.sessions.filter { it.courseId in validCourseIds }
         val staleSessions = current.sessions.filter { it.courseId in overwrittenCourseIds && it.id !in incomingSessionIds }
         val sessions = current.sessions.filterNot { it.courseId in overwrittenCourseIds || it.id in incomingSessionIds } +
-            incoming.sessions
+            sessionsIncoming
+        val validEventCourseIds = validCourseIds + courseIds
         val events = current.events.map { existing ->
-            incoming.events.firstOrNull { it.id == existing.id } ?: existing
-        } + incoming.events.filter { it.id !in eventIds }
+            val replacement = incoming.events.firstOrNull { it.id == existing.id }
+            if (replacement != null) {
+                replacement.copy(courseId = replacement.courseId?.takeIf { it in validEventCourseIds })
+            } else {
+                existing.copy(courseId = existing.courseId?.takeIf { it in validEventCourseIds })
+            }
+        } + incoming.events.filter { it.id !in eventIds }.map { event ->
+            event.copy(courseId = event.courseId?.takeIf { it in validEventCourseIds })
+        }
         val activeId = if (timetables.any { it.id == current.activeTimetableId }) {
             current.activeTimetableId
         } else {
@@ -194,8 +205,8 @@ class ImportService(
             sessions = sessions,
             events = events,
         )
-        val overwrittenSessions = incoming.sessions.count { it.id in sessionIds || it.courseId in overwrittenCourseIds }
-        val addedSessions = incoming.sessions.size - overwrittenSessions
+        val overwrittenSessions = sessionsIncoming.count { it.id in sessionIds || it.courseId in overwrittenCourseIds }
+        val addedSessions = sessionsIncoming.size - overwrittenSessions
         return ImportPlan(
             data = data,
             counts = ImportCounts(
@@ -203,7 +214,7 @@ class ImportService(
                     timetables = newTimetables.size,
                     courses = coursesIncoming.count { it.id !in courseIds },
                     sessions = addedSessions,
-                    events = incoming.events.count { it.id !in eventIds },
+                    events = incoming.events.count { it.id !in eventIds && (it.courseId == null || it.courseId in validCourseIds || it.courseId in courseIds) },
                 ),
                 overwritten = ImportTally(
                     timetables = incoming.timetables.size - newTimetables.size,

@@ -24,7 +24,9 @@ data class WeekSet(
 ) {
     /* 展开为升序去重的周次列表 */
     fun weeks(): List<Int> {
-        val base = if (start > end) emptyList() else (start..end).filter { matchesParity(it) }
+        val lo = start.coerceAtLeast(1)
+        val hi = end.coerceAtMost(Timetable.MAX_TOTAL_WEEKS)
+        val base = if (lo > hi) emptyList() else (lo..hi).filter { matchesParity(it) }
         return (base + extra).filter { it >= 1 }.distinct().sorted()
     }
 
@@ -52,7 +54,7 @@ data class WeekSet(
             extra.maxOrNull() ?: 0,
             other.extra.maxOrNull() ?: 0,
             Timetable.MIN_TOTAL_WEEKS,
-        )
+        ).coerceAtMost(Timetable.MAX_TOTAL_WEEKS)
         return of(weeks() + other.weeks(), limit)
     }
 

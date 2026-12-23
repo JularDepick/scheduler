@@ -33,6 +33,10 @@ object IcsMapper {
 
     private val SECTION_SINGLE: Regex = Regex("第\\s*(\\d+)\\s*节")
 
+    /* 节次与重复次数的安全上限,防止畸形输入导致 CPU 或内存耗尽 */
+    private const val MAX_SECTION_NUMBER: Int = 50
+    private const val MAX_REPEAT_COUNT: Int = 500
+
     private val WHITESPACE: Regex = Regex("\\s+")
 
     /* 映射为单课表的草稿数据,出现错误级诊断时返回空 */
@@ -173,12 +177,15 @@ object IcsMapper {
     private fun sectionsOf(description: String): Pair<Int, Int>? {
         val firstLine = description.split('\n').firstOrNull { it.isNotBlank() } ?: return null
         SECTION_RANGE.find(firstLine)?.let { match ->
-            val start = match.groupValues[1].toIntOrNull() ?: return null
-            val end = match.groupValues[2].toIntOrNull() ?: return null
+            val start = match.groupValues[1].toLongOrNull()?.takeIf { it in 1..MAX_SECTION_NUMBER.toLong() }
+                ?.toInt() ?: return null
+            val end = match.groupValues[2].toLongOrNull()?.takeIf { it in 1..MAX_SECTION_NUMBER.toLong() }
+                ?.toInt() ?: return null
             return start to maxOf(start, end)
         }
         SECTION_SINGLE.find(firstLine)?.let { match ->
-            val value = match.groupValues[1].toIntOrNull() ?: return null
+            val value = match.groupValues[1].toLongOrNull()?.takeIf { it in 1..MAX_SECTION_NUMBER.toLong() }
+                ?.toInt() ?: return null
             return value to value
         }
         return null
@@ -271,21 +278,28 @@ object IcsMapper {
         val interval = (event.interval ?: 1).coerceAtLeast(1)
         var endWeek = when {
             event.until != null -> WeekMath.weekOf(event.until, startEpochDay)
-            event.count != null -> startWeek + (event.count - 1) * interval
+            event.count != null -> {
+                val safeCount = event.count!!.coerceIn(1, MAX_REPEAT_COUNT)
+                val safeInterval = interval.coerceAtMost(MAX_REPEAT_COUNT)
+                startWeek.toLong().plus((safeCount - 1).toLong() * safeInterval.toLong())
+                    .coerceAtMost(Timetable.MAX_TOTAL_WEEKS.toLong()).toInt()
+            }
             else -> {
                 /* 既无截止日也无次数时按整学期展开,否则整张课表会被压成一两周 */
                 diagnostics += warning(IcsCodes.WEEK, "重复规则没有截止日,已按整学期展开", location(event))
                 startWeek + Timetable.DEFAULT_TOTAL_WEEKS - 1
             }
         }
+        endWeek = endWeek.coerceAtMost(Timetable.MAX_TOTAL_WEEKS)
         if (endWeek < startWeek) {
             diagnostics += warning(IcsCodes.WEEK, "截止日早于起始日,已按单周处理", location(event))
             endWeek = startWeek
         }
-        val weeks = generateSequence(startWeek) { it + interval }
+        val safeStep = interval.coerceAtMost(MAX_REPEAT_COUNT)
+        val weeks = generateSequence(startWeek) { it + safeStep }
             .takeWhile { it <= endWeek }
             .toList()
-        val limited = event.count?.let { weeks.take(it) } ?: weeks
+        val limited = event.count?.let { weeks.take(it.coerceIn(1, MAX_REPEAT_COUNT)) } ?: weeks
         return WeekPlan(limited.ifEmpty { listOf(startWeek) }, endWeek)
     }
 

@@ -155,6 +155,25 @@ class IcsParserTest {
         assertEquals(listOf(1), data.sessions.single().weeks.weeks())
     }
 
+    @Test
+    fun maliciousCountAndSectionAreBounded() {
+        val hugeCount = IcsMapper.toDraft(
+            IcsParser.parse(calendarWith("FREQ=WEEKLY;COUNT=2147483647;INTERVAL=100000")),
+            mutableListOf(),
+        )
+        assertNotNull(hugeCount)
+        assertTrue(hugeCount!!.timetables.single().totalWeeks <= io.github.julardepick.scheduler.data.model.Timetable.MAX_TOTAL_WEEKS)
+        assertTrue(hugeCount.sessions.single().weeks.weeks().size <= io.github.julardepick.scheduler.data.model.Timetable.MAX_TOTAL_WEEKS)
+
+        val calendar = calendarWith("FREQ=WEEKLY;COUNT=2").replace(
+            "DESCRIPTION:第1 - 2节",
+            "DESCRIPTION:第1 - 2147483647节",
+        )
+        val hugeSections = IcsMapper.toDraft(IcsParser.parse(calendar), mutableListOf())
+        assertNotNull(hugeSections)
+        assertTrue(hugeSections!!.timetables.single().sections.size <= 50)
+    }
+
     /* 最小可解析日历,事件落在 2026-09-07 周一上午 */
     private fun calendarWith(rule: String): String = listOf(
         "BEGIN:VCALENDAR",

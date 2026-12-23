@@ -77,6 +77,10 @@ class SchedulerRepository(
     /* 最近一次落盘失败原因,成功后清空 */
     val writeError: StateFlow<String?> = _writeError.asStateFlow()
 
+    /* 每次失败递增,连续相同错误文案也能触发界面重弹 */
+    private val _writeErrorSeq = MutableStateFlow(0L)
+    val writeErrorSeq: StateFlow<Long> = _writeErrorSeq.asStateFlow()
+
     private val _readOnly = MutableStateFlow(false)
 
     /* 主文件版本高于本应用时为真,期间拒绝一切写入,避免覆盖用户在新版本中的数据 */
@@ -116,20 +120,21 @@ class SchedulerRepository(
      * 另存失败时保持只读,宁可不可用也不覆盖用户数据。
      */
     suspend fun resetRejectedData(): File? {
-        val version = rejectedVersion ?: return null
-        val archived = store.archiveRejected(version)
-        if (archived == null) {
-            _writeError.value = READ_ONLY_MESSAGE
-            return null
-        }
         writeGate.withLock {
+            val version = rejectedVersion ?: return null
+            val archived = store.archiveRejected(version)
+            if (archived == null) {
+                _writeError.value = READ_ONLY_MESSAGE
+                _writeErrorSeq.value += 1
+                return null
+            }
             _readOnly.value = false
             rejectedVersion = null
             _loadResult.value = LoadResult.Missing(null)
             _writeError.value = null
             _data.value = withDefaultTimetable(emptyData())
+            return archived
         }
-        return archived
     }
 
     /* 只读快照,供非界面消费者一次性读取 */
@@ -365,10 +370,22 @@ class SchedulerRepository(
 
     /* 新增或替换日程 */
     fun upsertEvent(event: ScheduleEvent) = mutate { data ->
+        val normalized = event.copy(
+            startMinute = event.startMinute?.takeIf { it in 0..1440 },
+            endMinute = event.endMinute?.takeIf { it in 0..1440 },
+        ).let { value ->
+            if (value.startMinute != null && value.endMinute != null && value.endMinute <= value.startMinute) {
+                value.copy(startMinute = null, endMinute = null)
+            } else if (value.startMinute == null && value.endMinute != null) {
+                value.copy(endMinute = null)
+            } else {
+                value
+            }
+        }
         val events = if (data.events.any { it.id == event.id }) {
-            data.events.map { if (it.id == event.id) event else it }
+            data.events.map { if (it.id == event.id) normalized else it }
         } else {
-            data.events + event
+            data.events + normalized
         }
         data.copy(events = events)
     }
@@ -431,6 +448,7 @@ class SchedulerRepository(
 
                         is SaveResult.Failed -> {
                             _writeError.value = result.message
+                            _writeErrorSeq.value += 1
                             break
                         }
                     }
@@ -512,12 +530,19 @@ class SchedulerRepository(
         val end = session.endSection.coerceAtLeast(start)
         val limit = timetableOfCourse(data, session.courseId)?.totalWeeks ?: Timetable.DEFAULT_TOTAL_WEEKS
         val weeks = session.weeks.normalize(limit)
+        val timeOverride = session.timeOverride?.takeIf { it.isValid }
         if (weekday == session.weekday && start == session.startSection &&
-            end == session.endSection && weeks == session.weeks
+            end == session.endSection && weeks == session.weeks && timeOverride == session.timeOverride
         ) {
             return session
         }
-        return session.copy(weekday = weekday, startSection = start, endSection = end, weeks = weeks)
+        return session.copy(
+            weekday = weekday,
+            startSection = start,
+            endSection = end,
+            weeks = weeks,
+            timeOverride = timeOverride,
+        )
     }
 
     private fun timetableOfCourse(data: AppData, courseId: String): Timetable? {

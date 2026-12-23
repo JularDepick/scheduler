@@ -54,7 +54,7 @@ object ColorContrast {
 
     /* sRGB 分量线性化 */
     private fun linearize(component: Double): Double =
-        if (component <= 0.03928) component / 12.92 else ((component + 0.055) / 1.055).pow(2.4)
+        if (component <= 0.04045) component / 12.92 else ((component + 0.055) / 1.055).pow(2.4)
 
     /* D65 白点下的 CIELAB 三元组,依次为 L*、a*、b* */
     private fun labOf(argb: Long): Triple<Double, Double, Double> {

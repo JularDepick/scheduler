@@ -95,6 +95,13 @@ class WeekSetTest {
     }
 
     @Test
+    fun extremeRangeIsBounded() {
+        val weeks = WeekSet(1, Int.MAX_VALUE, WeekParity.ALL)
+        assertTrue(weeks.weeks().size <= Timetable.MAX_TOTAL_WEEKS)
+        assertTrue(weeks.union(WeekSet(1, 1)).weeks().size <= Timetable.MAX_TOTAL_WEEKS)
+    }
+
+    @Test
     fun containsFollowsParityAndExtra() {
         val weeks = WeekSet(1, 9, WeekParity.ODD, listOf(10))
         assertTrue(weeks.contains(1))

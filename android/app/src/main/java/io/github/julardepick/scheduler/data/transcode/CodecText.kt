@@ -18,6 +18,22 @@ object CodecText {
 
     const val MAX_BYTES: Int = 4 * 1024 * 1024
 
+    /* 按上限读取输入流,防止大文件在解码前耗尽内存 */
+    fun readBytesLimited(stream: java.io.InputStream, limit: Int = MAX_BYTES): ByteArray {
+        val buffer = java.io.ByteArrayOutputStream()
+        val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0
+        while (true) {
+            val read = stream.read(chunk)
+            if (read < 0) break
+            val allowed = minOf(read, limit + 1 - total)
+            if (allowed > 0) buffer.write(chunk, 0, allowed)
+            total += read
+            if (total > limit) break
+        }
+        return buffer.toByteArray()
+    }
+
     fun decode(bytes: ByteArray): TextPayload {
         if (bytes.isEmpty()) return TextPayload(null, listOf(failure("文件为空")))
         if (bytes.size > MAX_BYTES) {
