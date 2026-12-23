@@ -102,7 +102,7 @@ fun AppButton(
                 text = label,
                 style = typography.label.copy(fontSize = BUTTON_TEXT_SIZE, fontWeight = FontWeight.SemiBold),
                 color = content,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -149,7 +149,7 @@ fun AppTextButton(
             text = label,
             style = typography.label.copy(fontSize = TEXT_BUTTON_SIZE, fontWeight = FontWeight.SemiBold),
             color = tint,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

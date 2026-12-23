@@ -181,10 +181,11 @@ fun SchedulerApp(
     val notice = remember(loadResult) { loadNoticeOf(loadResult) }
     val metrics = rememberTimetableMetrics(data.settings.density)
     val writeError by repository.writeError.collectAsState()
+    val writeErrorSeq by repository.writeErrorSeq.collectAsState()
     val readOnly by repository.readOnly.collectAsState()
 
     /* 落盘失败统一在此报出: 只读态说明原因,其它情况给重试 */
-    LaunchedEffect(writeError, readOnly) {
+    LaunchedEffect(writeErrorSeq, readOnly) {
         val text = writeError ?: return@LaunchedEffect
         if (readOnly) {
             messageHost.show(text = text, tone = MessageTone.Danger)

@@ -4,7 +4,10 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import io.github.julardepick.scheduler.data.model.AppData
 import io.github.julardepick.scheduler.domain.ReminderPlanner
 import java.time.ZoneId
@@ -27,6 +30,17 @@ object ReminderScheduler {
     /* 重新计算并替换唯一的下一条提醒;无提醒或关闭时取消已有闹钟 */
     fun reschedule(context: Context, data: AppData, nowMillis: Long = System.currentTimeMillis()) {
         val manager = context.getSystemService(AlarmManager::class.java) ?: return
+        val canNotify = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }
+        if (!canNotify) {
+            val pending = pendingIntent(context, null)
+            manager.cancel(pending)
+            return
+        }
         val reminder = ReminderPlanner.next(data, nowMillis, ZoneId.systemDefault())
         val pending = pendingIntent(context, reminder)
         manager.cancel(pending)

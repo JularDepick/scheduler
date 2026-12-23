@@ -22,9 +22,13 @@ class ReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_REMIND) {
-            postNotification(context, intent)
+            runCatching { postNotification(context, intent) }
         }
-        rescheduleAsync(context)
+        try {
+            rescheduleAsync(context)
+        } finally {
+            /* 通知或权限异常不得中断唯一闹钟链的续排 */
+        }
     }
 
     /* 用闹钟携带的快照发通知,不依赖此时是否已加载数据 */
@@ -74,7 +78,7 @@ class ReminderReceiver : BroadcastReceiver() {
             .setContentIntent(contentIntent)
             .build()
         val id = (sessionId + ":" + startAt).hashCode()
-        NotificationManagerCompat.from(context).notify(id, notification)
+        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
     }
 
     /* 异步等待数据加载后重排下一条;系统广播可能在冷启动进程中到达 */

@@ -254,17 +254,26 @@ fun SettingsScreen(
     LaunchedEffect(exportRequest) {
         val codec = exportRequest ?: return@LaunchedEffect
         exportRequest = null
-        val snapshot = repository.snapshot()
-        val document = codec.write(snapshot, exportTimetableId, OffsetDateTime.now())
-        pendingExport = document
-        pendingCodecId = codec.id
-        exportLauncher.launch(
-            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = document.mimeType
-                putExtra(Intent.EXTRA_TITLE, document.fileName)
-            },
-        )
+        runCatching {
+            val snapshot = repository.snapshot()
+            val document = codec.write(snapshot, exportTimetableId, OffsetDateTime.now())
+            pendingExport = document
+            pendingCodecId = codec.id
+            exportLauncher.launch(
+                Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = document.mimeType
+                    putExtra(Intent.EXTRA_TITLE, document.fileName)
+                },
+            )
+        }.onFailure { failure ->
+            pendingExport = null
+            pendingCodecId = null
+            message.show(
+                text = "无法打开导出: " + (failure.message.orEmpty().ifBlank { "未知错误" }),
+                tone = MessageTone.Danger,
+            )
+        }
     }
 
     Column(
@@ -384,11 +393,13 @@ fun SettingsScreen(
                     readOnly = readOnly,
                     onChange = { transform -> repository.updateSettings(transform) },
                     onEnable = { enabled ->
-                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                            PackageManager.PERMISSION_GRANTED
-                        ) {
-                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        if (enabled && !areNotificationsAllowed(context)) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                message.show("通知权限未开启,提醒不会显示")
+                            }
+                            return@ReminderSection
                         }
                         repository.updateSettings { it.copy(reminderEnabled = enabled) }
                     },
@@ -1007,9 +1018,9 @@ private fun ClearDataDialog(
     var word by rememberSaveable { mutableStateOf("") }
     val matched = word.trim() == CLEAR_WORD
     AppDialog(
-        title = "清空数据",
+        title = if (rejected) "另存并重新开始" else "清空数据",
         onDismissRequest = onDismiss,
-        confirmLabel = "清空",
+        confirmLabel = if (rejected) "另存并继续" else "清空",
         onConfirm = onConfirm,
         confirmEnabled = matched,
         destructive = true,

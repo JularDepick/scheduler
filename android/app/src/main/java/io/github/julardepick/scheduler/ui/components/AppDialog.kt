@@ -70,12 +70,13 @@ fun AppDialog(
                 .padding(horizontal = Spacing.pageHorizontal, vertical = Spacing.xl),
             contentAlignment = Alignment.Center,
         ) {
-            val contentMax = (maxHeight * Control.dialogMaxHeightRatio - chrome)
-                .coerceAtLeast(MIN_CONTENT_HEIGHT)
+            val dialogMax = maxHeight * Control.dialogMaxHeightRatio
+            val contentMax = (dialogMax - chrome).coerceAtLeast(MIN_CONTENT_HEIGHT)
             Column(
                 modifier = modifier
                     .widthIn(max = MAX_DIALOG_WIDTH)
                     .fillMaxWidth()
+                    .heightIn(max = dialogMax)
                     .shadow(Shadows.dialog, shape, clip = false)
                     .clip(shape)
                     .background(colors.panel)

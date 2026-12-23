@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -87,11 +88,13 @@ private fun PickerPanel(
                 .imePadding(),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            val contentMax = (maxHeight * PANEL_MAX_HEIGHT_RATIO - PANEL_CHROME_HEIGHT)
-                .coerceAtLeast(PANEL_MIN_CONTENT_HEIGHT)
+            val panelMax = maxHeight * PANEL_MAX_HEIGHT_RATIO
+            val chrome = PANEL_CHROME_HEIGHT * LocalDensity.current.fontScale
+            val contentMax = (panelMax - chrome).coerceAtLeast(PANEL_MIN_CONTENT_HEIGHT)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = panelMax)
                     .shadow(Shadows.dialog, shape, clip = false)
                     .clip(shape)
                     .background(colors.panel, shape)

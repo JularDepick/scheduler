@@ -1,6 +1,5 @@
 package io.github.julardepick.scheduler.ui.course
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -169,8 +168,6 @@ private fun CourseEditor(
     SideEffect { guard.setDirty(dirty || sessionOpen) }
     DisposableEffect(Unit) { onDispose { guard.setDirty(false) } }
 
-    /* 课次编辑页打开时返回键先关闭该页,不触发整页退出 */
-    BackHandler(enabled = sessionOpen) { sessionDraft = null }
 
     /* 课次列表的空白草稿,标识在进入编辑页前生成 */
     fun draftSession(): Session {

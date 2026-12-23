@@ -1,5 +1,6 @@
 package io.github.julardepick.scheduler.widget
 
+import android.app.AlarmManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
@@ -57,7 +58,7 @@ class TodayWidget : GlanceAppWidget() {
             val state = remember(data, loadResult) {
                 WidgetData.todayOf(data, loadResult != null, Clock.systemDefaultZone())
             }
-            val minuteOfDay = remember(data, loadResult) { WidgetData.minuteOfDay() }
+            val minuteOfDay = WidgetData.minuteOfDay()
             TodayWidgetContent(state = state, minuteOfDay = minuteOfDay)
         }
     }
@@ -266,7 +267,9 @@ private val BODY_TEXT = 12.sp
 /* 不改变数据来源,只触发重算的系统广播 */
 private val REFRESH_ACTIONS: Set<String> = setOf(
     Intent.ACTION_DATE_CHANGED,
-    Intent.ACTION_TIME_CHANGED,
     Intent.ACTION_TIMEZONE_CHANGED,
     Intent.ACTION_BOOT_COMPLETED,
+    Intent.ACTION_LOCALE_CHANGED,
+    Intent.ACTION_MY_PACKAGE_REPLACED,
+    AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
 )

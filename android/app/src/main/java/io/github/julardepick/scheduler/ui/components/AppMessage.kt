@@ -195,7 +195,7 @@ private fun MessageBarContent(message: AppMessage, onDismiss: () -> Unit) {
             text = message.text,
             style = typography.body.copy(fontSize = MESSAGE_TEXT_SIZE),
             color = colors.onSurface,
-            maxLines = 2,
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )

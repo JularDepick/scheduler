@@ -49,6 +49,7 @@ import io.github.julardepick.scheduler.data.import.ImportStrategy
 import io.github.julardepick.scheduler.data.import.ImportTally
 import io.github.julardepick.scheduler.data.model.Diagnostic
 import io.github.julardepick.scheduler.data.model.DiagnosticLevel
+import io.github.julardepick.scheduler.data.transcode.CodecText
 import io.github.julardepick.scheduler.ui.LocalExitGuard
 import io.github.julardepick.scheduler.ui.components.AppButton
 import io.github.julardepick.scheduler.ui.components.AppButtonTone
@@ -61,6 +62,7 @@ import io.github.julardepick.scheduler.ui.components.AppTopBar
 import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
 import io.github.julardepick.scheduler.ui.components.EmptyHint
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
+import io.github.julardepick.scheduler.ui.components.MessageTone
 import io.github.julardepick.scheduler.ui.components.rememberPressedColor
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
@@ -118,7 +120,9 @@ fun ImportScreen(
         busy = true
         val payload = withContext(Dispatchers.IO) {
             runCatching {
-                context.contentResolver.openInputStream(uri)?.use { stream -> stream.readBytes() }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    CodecText.readBytesLimited(stream)
+                }
             }.getOrNull()
         }
         if (payload == null) {
@@ -196,34 +200,52 @@ fun ImportScreen(
                 onApply = { target ->
                     busy = true
                     scope.launch {
-                        val applied = importService.apply(target)
-                        busy = false
-                        if (applied.applied) {
-                            result = applied
-                            draft = null
-                            message.showUndo(
-                                text = applied.message.ifBlank { "导入完成" },
-                                onUndo = { undoImport(importService, scope, message) },
-                            )
-                        } else {
-                            message.show(applied.message.ifBlank { "导入未写入" })
-                        }
+                        runCatching { importService.apply(target) }
+                            .onSuccess { applied ->
+                                busy = false
+                                if (applied.applied) {
+                                    result = applied
+                                    draft = null
+                                    message.showUndo(
+                                        text = applied.message.ifBlank { "导入完成" },
+                                        onUndo = { undoImport(importService, scope, message) },
+                                    )
+                                } else {
+                                    message.show(applied.message.ifBlank { "导入未写入" })
+                                }
+                            }
+                            .onFailure { failure ->
+                                busy = false
+                                message.show(
+                                    text = "导入失败: " + (failure.message.orEmpty().ifBlank { "未知错误" }),
+                                    tone = MessageTone.Danger,
+                                )
+                            }
                     }
                 },
                 onUndo = {
                     busy = true
                     scope.launch {
-                        val undone = importService.undo()
-                        busy = false
-                        if (undone) {
-                            result = null
-                            draft = null
-                            pickedUri = null
-                            loadedUri = null
-                            message.show("已撤销导入")
-                        } else {
-                            message.show("撤销不可用")
-                        }
+                        runCatching { importService.undo() }
+                            .onSuccess { undone ->
+                                busy = false
+                                if (undone) {
+                                    result = null
+                                    draft = null
+                                    pickedUri = null
+                                    loadedUri = null
+                                    message.show("已撤销导入")
+                                } else {
+                                    message.show("撤销不可用")
+                                }
+                            }
+                            .onFailure { failure ->
+                                busy = false
+                                message.show(
+                                    text = "撤销失败: " + (failure.message.orEmpty().ifBlank { "未知错误" }),
+                                    tone = MessageTone.Danger,
+                                )
+                            }
                     }
                 },
             )
