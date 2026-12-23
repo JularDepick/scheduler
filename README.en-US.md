@@ -25,7 +25,7 @@ An offline Android app that combines a class timetable, a personal schedule, and
 - Import and export: private JSON and ICS calendar import/export, WakeUp backup import, and merge, overwrite, and replace strategies.
 - Home widget: a today's classes widget showing the next class or the day's class list.
 - Settings: term start date and total weeks, per-section class times, dynamic color, dark mode, weekend visibility, and grid density.
-- Local storage: all data stays on the device, with no account and no network required.
+- Local storage: data is kept in app-private storage, with no account and no network required; see [Privacy](./PRIVACY.md) for system backup behavior.
 
 ---
 
@@ -39,3 +39,7 @@ See [COPYRIGHT](./COPYRIGHT).
 ## License
 
 This repository is licensed under the [Apache-2.0 License](./LICENSE).
+
+## Contributing
+
+Build and test instructions are in [CONTRIBUTING.md](./CONTRIBUTING.md); vulnerability reporting is in [SECURITY.md](./SECURITY.md).

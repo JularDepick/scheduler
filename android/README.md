@@ -108,4 +108,4 @@ gradlew.bat testDebugUnitTest
 gradlew.bat lint
 ```
 
-依赖版本统一在 `gradle/libs.versions.toml` 维护;SDK 与 JDK 的路径由开发环境提供,不入版本库。
+依赖版本统一在 `gradle/libs.versions.toml` 维护;SDK 与 JDK 的路径由开发环境提供,不入版本库。构建 release 产物前需设置 `SCHEDULER_KEYSTORE_FILE`、`SCHEDULER_KEYSTORE_PASSWORD`、`SCHEDULER_KEY_ALIAS`、`SCHEDULER_KEY_PASSWORD` 四个环境变量,缺少任一项时 release 构建会明确失败。
