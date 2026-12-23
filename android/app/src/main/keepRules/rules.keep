@@ -1,11 +1,6 @@
 # Add project specific R8 rules here.
 # AGP will combine all keep rule files in src/main/keepRules to pass to R8
 
-# Room 生成的数据库实现类按名称反射加载, 压缩后必须保留
--keep class * extends androidx.room.RoomDatabase { <init>(); }
--keep class androidx.work.impl.WorkDatabase_Impl { *; }
--dontwarn androidx.room.paging.**
-
 # kotlinx.serialization 的序列化器由编译器生成, 保留其静态成员
 -keepclassmembers class **$$serializer { *; }
 -keepclasseswithmembers class * {

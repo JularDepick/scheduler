@@ -1,18 +1,20 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
 
-/* 发布签名取自本机配置, 配置文件缺失时按未签名构建, 不影响其他环境 */
-val keystorePropertiesFile = rootProject.file("../.agent/keystore.properties")
-val keystoreProperties = Properties().apply {
-    if (keystorePropertiesFile.exists()) {
-        keystorePropertiesFile.inputStream().use { load(it) }
-    }
-}
+/* 发布签名取自环境变量, 使不同构建机可通过同一份源码复现签名产物 */
+val releaseKeystorePath = System.getenv("SCHEDULER_KEYSTORE_FILE")
+val releaseKeystorePassword = System.getenv("SCHEDULER_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("SCHEDULER_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("SCHEDULER_KEY_PASSWORD")
+val releaseSigningReady = listOf(
+    releaseKeystorePath,
+    releaseKeystorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { !it.isNullOrBlank() }
 
 android {
     namespace = "io.github.julardepick.scheduler"
@@ -31,12 +33,12 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        if (releaseSigningReady) {
             create("release") {
-                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = rootProject.file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -48,6 +50,16 @@ android {
             isShrinkResources = true
         }
     }
+
+/* 缺少签名变量时明确失败, 避免静默产出无法升级的未签名包 */
+tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+    doFirst {
+        check(releaseSigningReady) {
+            "未配置发布签名: 请设置 SCHEDULER_KEYSTORE_FILE、SCHEDULER_KEYSTORE_PASSWORD、" +
+                "SCHEDULER_KEY_ALIAS、SCHEDULER_KEY_PASSWORD"
+        }
+    }
+}
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
