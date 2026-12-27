@@ -13,9 +13,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -54,6 +51,7 @@ import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 @Composable
 fun CourseManageScreen(
     repository: SchedulerRepository,
+    onBack: () -> Unit,
     onEditCourse: (courseId: String?) -> Unit,
     onImport: () -> Unit,
     modifier: Modifier = Modifier,
@@ -83,7 +81,13 @@ fun CourseManageScreen(
             subtitle = subtitle,
             actions = {
                 AppIconButton(
-                    icon = Icons.Default.Add,
+                    icon = io.github.julardepick.scheduler.ui.icons.AppIcons.ArrowBack,
+                    contentDescription = "返回",
+                    onClick = onBack,
+                    tint = colors.onSurface,
+                )
+                AppIconButton(
+                    icon = io.github.julardepick.scheduler.ui.icons.AppIcons.Add,
                     contentDescription = ADD_LABEL,
                     onClick = { onEditCourse(null) },
                     tint = colors.accentToday,
@@ -178,7 +182,7 @@ private fun CourseCard(
                     label = DELETE_LABEL,
                     confirmLabel = CONFIRM_DELETE_LABEL,
                     onConfirm = onDelete,
-                    icon = Icons.Default.Delete,
+                    icon = io.github.julardepick.scheduler.ui.icons.AppIcons.Delete,
                 )
             },
         )

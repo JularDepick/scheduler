@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -47,6 +45,7 @@ import io.github.julardepick.scheduler.ui.components.AppTopBar
 import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
 import io.github.julardepick.scheduler.ui.components.EmptyHint
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
+import io.github.julardepick.scheduler.ui.icons.AppIcons
 import io.github.julardepick.scheduler.ui.LocalExitGuard
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
@@ -65,6 +64,9 @@ fun CourseEditScreen(
     courseId: String?,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    /* 新增课程时从空白格带入的星期与起始节预填 */
+    weekday: Int? = null,
+    startSection: Int? = null,
 ) {
     val data by repository.data.collectAsState()
     val timetable = data.timetables.firstOrNull { it.id == data.activeTimetableId }
@@ -78,6 +80,8 @@ fun CourseEditScreen(
             timetable = timetable,
             onDone = onDone,
             modifier = modifier,
+            weekday = weekday,
+            startSection = startSection,
         )
     }
 }
@@ -90,6 +94,8 @@ private fun CourseEditor(
     timetable: Timetable,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    weekday: Int? = null,
+    startSection: Int? = null,
 ) {
     val message = LocalAppMessage.current
     val colors = LocalSemanticColors.current
@@ -100,16 +106,17 @@ private fun CourseEditor(
     }
     /* 新增课程的标识也要跨重建保持,否则旋转后草稿与基准对不上 */
     val targetId = rememberSaveable(courseId) { courseId ?: repository.newId(COURSE_ID_PREFIX) }
-    /* 新增课程时先给一个默认课次, 保存后即可在课表上看到, 不至于存出一门没有课次的空课程 */
-    val initialSessions = remember(courseId) {
+    /* 新增课程时先给一个默认课次,从空白格进入则带入星期与起始节 */
+    val initialSessions = remember(courseId, timetable.id, weekday, startSection) {
         if (courseId == null) {
+            val start = resolveStartSection(timetable, startSection)
             listOf(
                 Session(
                     id = repository.newId("sn"),
                     courseId = targetId,
-                    weekday = 1,
-                    startSection = 1,
-                    endSection = 2,
+                    weekday = (weekday ?: 1).coerceIn(1, 7),
+                    startSection = start,
+                    endSection = endSectionFor(timetable, start),
                     weeks = WeekSet(1, timetable.totalWeeks, WeekParity.ALL),
                 ),
             )
@@ -358,7 +365,7 @@ private fun CourseEditor(
                                 )
                             }
                         },
-                        icon = Icons.Default.Delete,
+                        icon = AppIcons.Delete,
                     )
                     Spacer(modifier = Modifier.width(Control.destructiveGap))
                 }
@@ -381,6 +388,22 @@ private fun sessionSubtitle(session: Session): String = buildList {
     if (session.timeOverride != null) add("时间覆盖 " + timeOverrideText(session.timeOverride))
     if (session.teacher.isNotBlank()) add("教师覆盖 " + session.teacher)
 }.joinToString(" · ")
+
+/* 解析预填起始节,缺失或不在节次表时回落到首节 */
+private fun resolveStartSection(timetable: Timetable, requested: Int?): Int {
+    val sections = timetable.sections
+    if (sections.isEmpty()) return 1
+    val matched = requested?.let { wanted -> sections.firstOrNull { it.index == wanted }?.index }
+    return matched ?: sections.first().index
+}
+
+/* 默认课次止于起始节的下一节,已是末节或缺失时与起始节相同 */
+private fun endSectionFor(timetable: Timetable, start: Int): Int {
+    val sections = timetable.sections
+    val position = sections.indexOfFirst { it.index == start }
+    if (position < 0 || position + 1 >= sections.size) return start
+    return sections[position + 1].index
+}
 
 private const val COURSE_ID_PREFIX = "c"
 private const val SESSION_ID_PREFIX = "sn"

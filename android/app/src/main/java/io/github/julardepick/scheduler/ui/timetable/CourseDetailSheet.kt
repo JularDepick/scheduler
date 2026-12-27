@@ -1,75 +1,171 @@
 package io.github.julardepick.scheduler.ui.timetable
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import io.github.julardepick.scheduler.data.model.Course
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.julardepick.scheduler.data.model.AdjustmentKind
 import io.github.julardepick.scheduler.data.model.Session
+import io.github.julardepick.scheduler.data.model.SessionAdjustment
+import io.github.julardepick.scheduler.data.model.Timetable
 import io.github.julardepick.scheduler.data.model.weekdayNames
-import io.github.julardepick.scheduler.domain.SessionBlock
+import io.github.julardepick.scheduler.data.repository.SchedulerRepository
+import io.github.julardepick.scheduler.domain.AdjustmentResolver
+import io.github.julardepick.scheduler.domain.ScheduleClock
 import io.github.julardepick.scheduler.domain.TimeFormat
-import io.github.julardepick.scheduler.ui.components.AppDialog
+import io.github.julardepick.scheduler.ui.components.AppButton
+import io.github.julardepick.scheduler.ui.components.AppButtonTone
+import io.github.julardepick.scheduler.ui.components.AppDivider
+import io.github.julardepick.scheduler.ui.components.AppSheet
 import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
+import io.github.julardepick.scheduler.ui.components.LocalAppMessage
+import io.github.julardepick.scheduler.ui.icons.AppIcons
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
+import io.github.julardepick.scheduler.ui.theme.LocalCourseColors
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
+import java.time.LocalDate
 
 /*
- * 只读课程详情弹层: 顶部一行块摘要,随后课程属性、课次与覆盖标记三段。
- * 分区标题取 heading,字段取 body,标签取 caption;编辑与删除是本层仅有的两个出口。
+ * 只读课程详情底部面板: 顶部块摘要与调停课入口,其后依次是课程属性、全部课次、
+ * 覆盖标记与日期级调课停课记录;编辑与删除在底部动作条,删除走两段确认与撤销提示。
  */
 @Composable
 fun CourseDetailSheet(
-    course: Course,
-    block: SessionBlock,
-    sessions: List<Session>,
+    repository: SchedulerRepository,
+    timetable: Timetable,
+    block: TimetableBlock,
+    week: Int,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    onAdjust: (session: Session, originalEpochDay: Long, existing: SessionAdjustment?) -> Unit,
 ) {
-    val semantic = LocalSemanticColors.current
+    val data by repository.data.collectAsState()
+    val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    val ordered = sessions.sortedWith(
-        compareBy({ it.weekday }, { it.startSection }, { it.endSection }, { it.id }),
-    )
-    val memberIds = block.sessions.map { it.id }.toSet()
-    val overridden = ordered.filter { it.hasOverride() }
+    val message = LocalAppMessage.current
+    val dayClass = block.dayClass
+    val course = dayClass.course
+    val span = dayClass.span
+    val palette = LocalCourseColors.current[course.colorKey]
+    val adjustment = dayClass.adjustment
+    val originalEpochDay = adjustment?.originalEpochDay ?: block.date.toEpochDay()
+    val orderedSessions = remember(data.sessions, course.id) {
+        data.sessions
+            .filter { it.courseId == course.id }
+            .sortedWith(compareBy({ it.weekday }, { it.startSection }, { it.endSection }, { it.id }))
+    }
+    val sessionIds = remember(orderedSessions) { orderedSessions.map { it.id }.toSet() }
+    val sessionsById = remember(orderedSessions) { orderedSessions.associateBy { it.id } }
+    val records = remember(data.adjustments, sessionIds, timetable.id) {
+        AdjustmentResolver.activeOf(data, timetable.id)
+            .filter { it.sessionId in sessionIds }
+            .sortedWith(compareBy({ it.originalEpochDay }, { it.sessionId }))
+    }
+    val overridden = orderedSessions.filter { it.hasOverride() }
     val hasAttributes = course.shortName.isNotBlank() ||
         course.teacher.isNotBlank() ||
         course.note.isNotBlank()
 
-    AppDialog(
+    AppSheet(
         title = course.name,
         onDismissRequest = onDismiss,
-        confirmLabel = EDIT_LABEL,
-        onConfirm = onEdit,
-        dismissLabel = CLOSE_LABEL,
+        actions = {
+            ConfirmActionButton(
+                label = DELETE_LABEL,
+                confirmLabel = CONFIRM_DELETE_LABEL,
+                onConfirm = {
+                    val deletion = repository.deleteCourseWithUndo(course.id)
+                    onDismiss()
+                    if (deletion == null) {
+                        message.show("课程已不存在")
+                    } else {
+                        message.showUndo(
+                            text = "已删除课程「" + deletion.course.name + "」与 " +
+                                deletion.sessions.size + " 个课次",
+                            onUndo = { repository.restoreCourse(deletion) },
+                        )
+                    }
+                },
+                icon = AppIcons.Delete,
+            )
+            AppButton(
+                label = EDIT_LABEL,
+                onClick = onEdit,
+                modifier = Modifier.weight(1f),
+                fillWidth = true,
+            )
+        },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = blockSummary(block),
-                style = typography.caption,
-                color = semantic.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
+            Box(
+                modifier = Modifier
+                    .size(DOT_SIZE)
+                    .background(palette.border, CircleShape),
             )
+            Spacer(modifier = Modifier.width(Spacing.xs))
             Text(
-                text = block.weeks.describe(),
+                text = "第 " + week + " 周 · " + TimeFormat.monthDay(block.date),
                 style = typography.caption,
-                color = semantic.onSurfaceVariant,
+                color = colors.onSurfaceVariant,
             )
         }
+        Text(
+            text = weekdayName(span.weekday) + " " +
+                sectionsRange(span.startSection, span.endSection) + " · " +
+                TimeFormat.clockRange(span.startMinute, span.endMinute),
+            style = typography.heading,
+            color = colors.onSurface,
+        )
+        val markers = buildList {
+            if (dayClass.adjusted) add("已调课" to MarkerTone.Accent)
+            if (span.weekday != dayClass.session.weekday) {
+                add("原 " + weekdayName(dayClass.session.weekday) to MarkerTone.Neutral)
+            }
+            if (dayClass.movedIn) add("移入本日" to MarkerTone.Neutral)
+            if (span.overridden) add("时间覆盖" to MarkerTone.Conflict)
+        }
+        if (markers.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                markers.forEach { (text, tone) -> MarkerChip(text = text, tone = tone) }
+            }
+        }
+        if (!adjustment?.note.isNullOrBlank()) {
+            Text(
+                text = "调课备注: " + adjustment?.note.orEmpty(),
+                style = typography.caption,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        AppButton(
+            label = if (adjustment != null) EDIT_ADJUST_LABEL else ADJUST_LABEL,
+            onClick = { onAdjust(dayClass.session, originalEpochDay, adjustment) },
+            tone = AppButtonTone.Secondary,
+            fillWidth = true,
+        )
+
         SectionHeading(text = SECTION_ATTRIBUTES)
         if (hasAttributes) {
             AttributeLine(label = "别名", value = course.shortName)
@@ -77,40 +173,57 @@ fun CourseDetailSheet(
             AttributeLine(label = "备注", value = course.note)
         } else {
             Text(
-                text = "课程属性未填写",
+                text = "未填写别名、教师与备注",
                 style = typography.body,
-                color = semantic.onSurfaceVariant,
+                color = colors.onSurfaceVariant,
             )
         }
+
         SectionHeading(text = SECTION_SESSIONS)
-        if (ordered.isEmpty()) {
-            Text(text = "暂无课次", style = typography.body, color = semantic.onSurfaceVariant)
+        if (orderedSessions.isEmpty()) {
+            Text(text = "暂无课次", style = typography.body, color = colors.onSurfaceVariant)
         } else {
-            ordered.forEach { session ->
+            orderedSessions.forEachIndexed { index, session ->
+                if (index > 0) AppDivider()
                 SessionLine(
                     session = session,
                     courseTeacher = course.teacher,
-                    member = session.id in memberIds,
+                    current = session.id == dayClass.session.id,
                 )
             }
         }
+
         SectionHeading(text = SECTION_OVERRIDES)
         if (overridden.isEmpty()) {
             Text(
                 text = "课次均沿用课程与节次表取值",
                 style = typography.body,
-                color = semantic.onSurfaceVariant,
+                color = colors.onSurfaceVariant,
             )
         } else {
             overridden.forEach { session -> OverrideLine(session = session) }
         }
-        ConfirmActionButton(
-            label = DELETE_LABEL,
-            confirmLabel = CONFIRM_DELETE_LABEL,
-            onConfirm = onDelete,
-            icon = Icons.Default.Delete,
-            modifier = Modifier.padding(top = Spacing.sm),
-        )
+
+        SectionHeading(text = SECTION_RECORDS)
+        if (records.isEmpty()) {
+            Text(
+                text = "暂无调课或停课记录,可在上方为当前课次添加",
+                style = typography.body,
+                color = colors.onSurfaceVariant,
+            )
+        } else {
+            records.forEach { record ->
+                val session = sessionsById[record.sessionId]
+                if (session != null) {
+                    RecordRow(
+                        timetable = timetable,
+                        session = session,
+                        record = record,
+                        onClick = { onAdjust(session, record.originalEpochDay, record) },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -121,57 +234,66 @@ private fun SectionHeading(text: String) {
         text = text,
         style = LocalAppTypography.current.heading,
         color = LocalSemanticColors.current.onSurface,
-        modifier = Modifier.padding(top = Spacing.sm),
+        modifier = Modifier.padding(top = Spacing.md),
     )
 }
 
-/* 属性行,标签在上取值在下,值为空时整行不渲染 */
+/* 属性行,标签与取值左右分栏,值为空时整行不渲染 */
 @Composable
 private fun AttributeLine(label: String, value: String) {
     if (value.isBlank()) return
-    val semantic = LocalSemanticColors.current
+    val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(text = label, style = typography.caption, color = semantic.onSurfaceVariant)
-        Text(text = value, style = typography.body, color = semantic.onSurface)
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xxs)) {
+        Text(
+            text = label,
+            style = typography.caption,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.width(ATTRIBUTE_LABEL_WIDTH),
+        )
+        Text(
+            text = value,
+            style = typography.body,
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
-/* 单条课次: 星期与节次、地点与教师、周次与覆盖标记 */
+/* 单条课次: 星期与节次、周次及地点教师 */
 @Composable
-private fun SessionLine(session: Session, courseTeacher: String, member: Boolean) {
-    val semantic = LocalSemanticColors.current
+private fun SessionLine(session: Session, courseTeacher: String, current: Boolean) {
+    val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     val detail = listOf(session.location, session.teacher.ifBlank { courseTeacher })
         .filter { it.isNotBlank() }
         .joinToString(DETAIL_SEPARATOR)
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.sm)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = weekdayName(session.weekday) + " " + sectionsText(session),
-                style = typography.body,
-                color = semantic.onSurface,
+                text = weekdayName(session.weekday) + " " +
+                    sectionsRange(session.startSection, session.endSection),
+                style = typography.body.copy(
+                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                color = colors.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                text = session.weeks.describe(),
-                style = typography.caption,
-                color = semantic.onSurfaceVariant,
-            )
-        }
-        if (detail.isNotEmpty()) {
-            Text(text = detail, style = typography.caption, color = semantic.onSurfaceVariant)
-        }
-        if (member) {
-            Row(
-                modifier = Modifier.padding(top = Spacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                MarkerChip(text = MEMBER_MARK, tone = MarkerTone.Neutral)
-                if (session.timeOverride != null) MarkerChip(text = TIME_MARK, tone = MarkerTone.Conflict)
-                if (session.teacher.isNotBlank()) MarkerChip(text = TEACHER_MARK, tone = MarkerTone.Neutral)
-                if (session.note.isNotBlank()) MarkerChip(text = NOTE_MARK, tone = MarkerTone.Neutral)
+            if (current) {
+                Text(
+                    text = CURRENT_MARK,
+                    style = typography.caption,
+                    color = colors.accentToday,
+                )
             }
+        }
+        Text(
+            text = session.weeks.describe(),
+            style = typography.caption,
+            color = colors.onSurfaceVariant,
+        )
+        if (detail.isNotEmpty()) {
+            Text(text = detail, style = typography.caption, color = colors.onSurfaceVariant)
         }
     }
 }
@@ -179,7 +301,7 @@ private fun SessionLine(session: Session, courseTeacher: String, member: Boolean
 /* 覆盖来源行,时间覆盖取冲突色以便与其它标记区分 */
 @Composable
 private fun OverrideLine(session: Session) {
-    val semantic = LocalSemanticColors.current
+    val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     val parts = buildList {
         session.timeOverride?.let { add("时间 " + TimeFormat.clockRange(it.startMinute, it.endMinute)) }
@@ -187,20 +309,71 @@ private fun OverrideLine(session: Session) {
         if (session.note.isNotBlank()) add("备注 " + session.note)
     }
     Text(
-        text = weekdayName(session.weekday) + " " + sectionsText(session) + ": " + parts.joinToString("、"),
+        text = weekdayName(session.weekday) + " " +
+            sectionsRange(session.startSection, session.endSection) + ": " +
+            parts.joinToString("、"),
         style = typography.body,
-        color = if (session.timeOverride != null) semantic.accentConflict else semantic.onSurface,
+        color = if (session.timeOverride != null) colors.accentConflict else colors.onSurface,
+        modifier = Modifier.padding(vertical = Spacing.xxs),
     )
+}
+
+/* 日期级调课停课记录行,点击回填到调停课面板修改 */
+@Composable
+private fun RecordRow(
+    timetable: Timetable,
+    session: Session,
+    record: SessionAdjustment,
+    onClick: () -> Unit,
+) {
+    val colors = LocalSemanticColors.current
+    val typography = LocalAppTypography.current
+    val originalLabel = TimeFormat.monthDay(LocalDate.ofEpochDay(record.originalEpochDay)) + " " +
+        weekdayName(session.weekday) + " " + sectionsRange(session.startSection, session.endSection)
+    val targetLabel = if (record.kind == AdjustmentKind.CANCEL) {
+        "停课"
+    } else {
+        val targetDay = record.targetEpochDay
+        val targetSpan = targetDay?.let {
+            ScheduleClock.adjustedSpan(timetable, session, it, record)
+        }
+        if (targetSpan == null) {
+            "调课"
+        } else {
+            "调至 " + TimeFormat.monthDay(LocalDate.ofEpochDay(targetSpan.epochDay)) + " " +
+                weekdayName(targetSpan.weekday) + " " +
+                sectionsRange(targetSpan.startSection, targetSpan.endSection) + " " +
+                TimeFormat.clockRange(targetSpan.startMinute, targetSpan.endMinute)
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = EDIT_RECORD_LABEL, role = Role.Button, onClick = onClick)
+            .padding(vertical = Spacing.sm),
+    ) {
+        Text(
+            text = originalLabel + " · " + targetLabel,
+            style = typography.body,
+            color = colors.onSurface,
+        )
+        val subtitle = buildList {
+            if (record.note.isNotBlank()) add(record.note)
+            add(EDIT_RECORD_HINT)
+        }.joinToString(DETAIL_SEPARATOR)
+        Text(text = subtitle, style = typography.caption, color = colors.onSurfaceVariant)
+    }
 }
 
 /* 覆盖标记,描边与文字同色,保证与底色可辨 */
 @Composable
 private fun MarkerChip(text: String, tone: MarkerTone) {
-    val semantic = LocalSemanticColors.current
+    val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     val color = when (tone) {
-        MarkerTone.Neutral -> semantic.onSurfaceVariant
-        MarkerTone.Conflict -> semantic.accentConflict
+        MarkerTone.Neutral -> colors.onSurfaceVariant
+        MarkerTone.Accent -> colors.accentToday
+        MarkerTone.Conflict -> colors.accentConflict
     }
     val shape = RoundedCornerShape(Radii.control)
     Text(
@@ -214,40 +387,35 @@ private fun MarkerChip(text: String, tone: MarkerTone) {
 }
 
 /* 标记语义 */
-private enum class MarkerTone { Neutral, Conflict }
-
-/* 块摘要,星期与节次区间 */
-private fun blockSummary(block: SessionBlock): String = buildString {
-    append(weekdayName(block.weekday))
-    append(" ")
-    if (block.startSection == block.endSection) {
-        append("第 " + block.startSection + " 节")
-    } else {
-        append("第 " + block.startSection + "-" + block.endSection + " 节")
-    }
-}
+private enum class MarkerTone { Neutral, Accent, Conflict }
 
 private fun Session.hasOverride(): Boolean =
     timeOverride != null || teacher.isNotBlank() || note.isNotBlank()
 
-private fun sectionsText(session: Session): String =
-    if (session.startSection == session.endSection) {
-        "第 " + session.startSection + " 节"
+private fun weekdayName(weekday: Int): String =
+    weekdayNames.getOrNull(weekday - 1).orEmpty()
+
+private fun sectionsRange(start: Int, end: Int): String =
+    if (start == end) {
+        "第 " + start + " 节"
     } else {
-        "第 " + session.startSection + "-" + session.endSection + " 节"
+        "第 " + start + "-" + end + " 节"
     }
 
-private fun weekdayName(weekday: Int): String = weekdayNames.getOrNull(weekday - 1).orEmpty()
+/* 颜色圆点与属性标签宽 */
+private val DOT_SIZE = 8.dp
+private val ATTRIBUTE_LABEL_WIDTH = 56.dp
 
-private const val EDIT_LABEL = "编辑"
-private const val CLOSE_LABEL = "关闭"
+private const val EDIT_LABEL = "编辑课程"
 private const val DELETE_LABEL = "删除课程"
 private const val CONFIRM_DELETE_LABEL = "确认删除"
+private const val ADJUST_LABEL = "调课或停课"
+private const val EDIT_ADJUST_LABEL = "修改调课或停课"
 private const val SECTION_ATTRIBUTES = "课程属性"
 private const val SECTION_SESSIONS = "课次"
 private const val SECTION_OVERRIDES = "覆盖标记"
-private const val MEMBER_MARK = "当前块"
-private const val TIME_MARK = "时间覆盖"
-private const val TEACHER_MARK = "教师覆盖"
-private const val NOTE_MARK = "备注覆盖"
+private const val SECTION_RECORDS = "调课与停课记录"
+private const val CURRENT_MARK = "当前课次"
+private const val EDIT_RECORD_LABEL = "编辑调课记录"
+private const val EDIT_RECORD_HINT = "点击修改"
 private const val DETAIL_SEPARATOR = " · "

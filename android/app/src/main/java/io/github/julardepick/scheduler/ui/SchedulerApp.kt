@@ -1,38 +1,23 @@
 package io.github.julardepick.scheduler.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -43,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -51,88 +35,45 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import io.github.julardepick.scheduler.R
 import io.github.julardepick.scheduler.data.import.ImportService
 import io.github.julardepick.scheduler.data.repository.SchedulerRepository
 import io.github.julardepick.scheduler.data.transcode.CodecRegistry
+import io.github.julardepick.scheduler.ui.agenda.AgendaReveal
 import io.github.julardepick.scheduler.ui.agenda.AgendaScreen
 import io.github.julardepick.scheduler.ui.components.AppDialog
 import io.github.julardepick.scheduler.ui.components.AppMessageBar
+import io.github.julardepick.scheduler.ui.components.AppMessageHost
 import io.github.julardepick.scheduler.ui.components.LocalAppMessage
 import io.github.julardepick.scheduler.ui.components.MessageTone
 import io.github.julardepick.scheduler.ui.components.rememberAppMessageHost
-import io.github.julardepick.scheduler.ui.components.rememberPressedColor
 import io.github.julardepick.scheduler.ui.course.CourseEditScreen
 import io.github.julardepick.scheduler.ui.importing.ImportScreen
 import io.github.julardepick.scheduler.ui.manage.CourseManageScreen
+import io.github.julardepick.scheduler.ui.settings.AboutScreen
+import io.github.julardepick.scheduler.ui.settings.AppearanceScreen
+import io.github.julardepick.scheduler.ui.settings.DataBackupScreen
 import io.github.julardepick.scheduler.ui.settings.LoadNotice
 import io.github.julardepick.scheduler.ui.settings.LoadNoticeBanner
+import io.github.julardepick.scheduler.ui.settings.RemindersScreen
 import io.github.julardepick.scheduler.ui.settings.SettingsScreen
+import io.github.julardepick.scheduler.ui.settings.TermSectionsScreen
+import io.github.julardepick.scheduler.ui.settings.TimetableManageScreen
 import io.github.julardepick.scheduler.ui.settings.loadNoticeOf
+import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.LocalTimetableMetrics
-import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.Motion
-import io.github.julardepick.scheduler.ui.theme.Radii
-import io.github.julardepick.scheduler.ui.theme.Shadows
-import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 import io.github.julardepick.scheduler.ui.theme.rememberTimetableMetrics
+import io.github.julardepick.scheduler.ui.timetable.TimetableReveal
 import io.github.julardepick.scheduler.ui.timetable.TimetableScreen
+import io.github.julardepick.scheduler.ui.today.TodayReveal
 import io.github.julardepick.scheduler.ui.today.TodayScreen
-
-/*
- * 导航目标。顺序固定为今日、课表、日程、课程与设置;
- * 图标使用自绘矢量资源,窄屏走底部导航,宽屏换成左侧导航栏。
- */
-enum class AppTab(val label: String, @param:DrawableRes val iconRes: Int) {
-    TODAY("今日", R.drawable.ic_tab_today),
-    TIMETABLE("课表", R.drawable.ic_tab_timetable),
-    AGENDA("日程", R.drawable.ic_tab_agenda),
-    COURSES("课程", R.drawable.ic_tab_courses),
-    SETTINGS("设置", R.drawable.ic_tab_settings),
-}
-
-/* 标签页之外的全屏路由,编辑与导入不占用底部导航 */
-private sealed interface AppRoute {
-    data object Tabs : AppRoute
-
-    /* 课程编辑,标识为空表示新增 */
-    data class CourseEdit(val courseId: String?) : AppRoute
-
-    data object Import : AppRoute
-}
-
-/* 路由以字符串编码,旋转与进程重建后回到同一页面 */
-private val AppRouteSaver: Saver<AppRoute, String> = Saver(
-    save = { route ->
-        when (route) {
-            AppRoute.Tabs -> ROUTE_TABS
-            AppRoute.Import -> ROUTE_IMPORT
-            is AppRoute.CourseEdit -> ROUTE_COURSE_PREFIX + route.courseId.orEmpty()
-        }
-    },
-    restore = { text ->
-        when {
-            text == ROUTE_IMPORT -> AppRoute.Import
-            text.startsWith(ROUTE_COURSE_PREFIX) ->
-                AppRoute.CourseEdit(text.removePrefix(ROUTE_COURSE_PREFIX).ifEmpty { null })
-
-            else -> AppRoute.Tabs
-        }
-    },
-)
+import java.time.LocalDate
 
 /*
  * 页面向上报告未保存修改的通道。宿主在返回时据此确认,
@@ -157,21 +98,25 @@ private object PassThroughExitGuard : ExitGuard {
 /* 供各全屏页面取用退出通道 */
 val LocalExitGuard = staticCompositionLocalOf<ExitGuard> { PassThroughExitGuard }
 
-/* 应用主框架,承载自适应导航、全屏路由、全局提示与退出确认 */
+/* 应用主框架: 四标签自适应导航、全屏返回栈、深链定位、全局提示与退出确认 */
 @Composable
 fun SchedulerApp(
     repository: SchedulerRepository,
     importService: ImportService,
     codecs: CodecRegistry,
+    deepLink: AppDeepLink? = null,
+    onDeepLinkConsumed: () -> Unit = {},
 ) {
     val messageHost = rememberAppMessageHost()
     val tabStateHolder = rememberSaveableStateHolder()
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     var tabIndex by rememberSaveable { mutableIntStateOf(AppTab.TODAY.ordinal) }
-    var route by rememberSaveable(stateSaver = AppRouteSaver) {
-        mutableStateOf<AppRoute>(AppRoute.Tabs)
-    }
+    var routePath by rememberSaveable { mutableStateOf("") }
+    val routeStack = remember(routePath) { decodeRouteStack(routePath) }
+    val route = routeStack.lastOrNull()
+    val pushRoute: (AppRoute) -> Unit = { next -> routePath = encodeRouteStack(routeStack + next) }
+    val popRoute: () -> Unit = { routePath = encodeRouteStack(routeStack.dropLast(1)) }
     var dismissedNotice by remember { mutableStateOf<LoadNotice?>(null) }
     /* 未保存标记跨重建保持,旋转后返回仍然会先确认 */
     var dirty by rememberSaveable { mutableStateOf(false) }
@@ -212,16 +157,67 @@ fun SchedulerApp(
         }
     }
 
-    /*
-     * 未保存标记只由页面写入: 页面在组合期上报,离开组合时清零;
-     * 宿主不在路由切换时抢先清零,避免覆盖页面刚上报的值。
-     */
-    BackHandler(enabled = route != AppRoute.Tabs) {
-        guard.requestExit { route = AppRoute.Tabs }
+    val safeTabIndex = tabIndex.coerceIn(0, AppTab.entries.lastIndex)
+    val tabsVisible = route == null
+
+    /* 返回: 有全屏路由先弹出路由,否则非今日标签回到今日 */
+    BackHandler(enabled = route != null || safeTabIndex != AppTab.TODAY.ordinal) {
+        if (route != null) {
+            guard.requestExit { popRoute() }
+        } else {
+            tabIndex = AppTab.TODAY.ordinal
+        }
     }
 
-    val safeTabIndex = tabIndex.coerceIn(0, AppTab.entries.lastIndex)
-    val tabsVisible = route == AppRoute.Tabs
+    /* 通知与组件深链: 关闭覆盖层后切到目标标签,并写入一次性定位请求 */
+    LaunchedEffect(deepLink) {
+        val link = deepLink ?: return@LaunchedEffect
+        onDeepLinkConsumed()
+        routePath = ""
+        val snapshot = repository.snapshot()
+        val active = snapshot.timetables.firstOrNull { it.id == snapshot.activeTimetableId }
+            ?: snapshot.timetables.firstOrNull()
+        val linkedCourseId = link.courseId ?: link.sessionId?.let { sessionId ->
+            snapshot.sessions.firstOrNull { it.id == sessionId }?.courseId
+        }
+        val linkedCourse = linkedCourseId?.let { id -> snapshot.courses.firstOrNull { it.id == id } }
+        if (linkedCourse != null && linkedCourse.timetableId != active?.id) {
+            repository.setActiveTimetable(linkedCourse.timetableId)
+        }
+        val resolvedTab = link.tab ?: when {
+            link.sessionId != null || link.epochDay != null -> AppTab.TODAY
+            link.courseId != null || link.week != null -> AppTab.TIMETABLE
+            else -> null
+        }
+        if (resolvedTab != null) tabIndex = resolvedTab.ordinal
+        when (resolvedTab) {
+            AppTab.TIMETABLE -> {
+                val current = repository.snapshot()
+                val timetable = current.timetables.firstOrNull { it.id == current.activeTimetableId }
+                    ?: current.timetables.firstOrNull()
+                if (timetable != null) {
+                    when {
+                        linkedCourse != null -> TimetableReveal.request(timetable.id, linkedCourse.id)
+                        link.week != null -> TimetableReveal.requestWeek(timetable.id, link.week)
+                        link.epochDay != null -> {
+                            val date = LocalDate.ofEpochDay(link.epochDay)
+                            val week = io.github.julardepick.scheduler.domain.WeekMath.weekOf(timetable, date)
+                            TimetableReveal.requestWeek(timetable.id, week)
+                        }
+                    }
+                }
+            }
+
+            AppTab.TODAY -> {
+                if (link.sessionId != null || link.epochDay != null) {
+                    TodayReveal.request(sessionId = link.sessionId, epochDay = link.epochDay)
+                }
+            }
+
+            AppTab.AGENDA -> link.epochDay?.let { AgendaReveal.request(it) }
+            else -> Unit
+        }
+    }
 
     CompositionLocalProvider(
         LocalAppMessage provides messageHost,
@@ -257,7 +253,8 @@ fun SchedulerApp(
                         tabIndex = safeTabIndex,
                         onTabIndexChange = { tabIndex = it },
                         route = route,
-                        onRouteChange = { route = it },
+                        onPushRoute = pushRoute,
+                        onPopRoute = popRoute,
                         notice = notice,
                         dismissedNotice = dismissedNotice,
                         onDismissNotice = { dismissedNotice = it },
@@ -275,7 +272,8 @@ fun SchedulerApp(
                         tabIndex = safeTabIndex,
                         onTabIndexChange = { tabIndex = it },
                         route = route,
-                        onRouteChange = { route = it },
+                        onPushRoute = pushRoute,
+                        onPopRoute = popRoute,
                         notice = notice,
                         dismissedNotice = dismissedNotice,
                         onDismissNotice = { dismissedNotice = it },
@@ -322,12 +320,13 @@ private fun AppContentArea(
     tabStateHolder: SaveableStateHolder,
     tabIndex: Int,
     onTabIndexChange: (Int) -> Unit,
-    route: AppRoute,
-    onRouteChange: (AppRoute) -> Unit,
+    route: AppRoute?,
+    onPushRoute: (AppRoute) -> Unit,
+    onPopRoute: () -> Unit,
     notice: LoadNotice?,
     dismissedNotice: LoadNotice?,
     onDismissNotice: (LoadNotice) -> Unit,
-    messageHost: io.github.julardepick.scheduler.ui.components.AppMessageHost,
+    messageHost: AppMessageHost,
 ) {
     val colors = LocalSemanticColors.current
     Box(
@@ -342,8 +341,8 @@ private fun AppContentArea(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (route != AppRoute.Tabs) Modifier.blockPointerInput() else Modifier)
-                .then(if (route != AppRoute.Tabs) Modifier.clearAndSetSemantics {} else Modifier),
+                .then(if (route != null) Modifier.blockPointerInput() else Modifier)
+                .then(if (route != null) Modifier.clearAndSetSemantics {} else Modifier),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 val shown = notice
@@ -373,44 +372,53 @@ private fun AppContentArea(
                         label = "tabContent",
                     ) { targetTab ->
                         tabStateHolder.SaveableStateProvider(targetTab.name) {
-                        when (targetTab) {
-                            AppTab.TODAY -> TodayScreen(
-                                repository = repository,
-                                onOpenTimetable = { onTabIndexChange(AppTab.TIMETABLE.ordinal) },
-                                onOpenAgenda = { onTabIndexChange(AppTab.AGENDA.ordinal) },
-                                onAddCourse = { onRouteChange(AppRoute.CourseEdit(null)) },
-                            )
+                            when (targetTab) {
+                                AppTab.TODAY -> TodayScreen(
+                                    repository = repository,
+                                    onOpenTimetable = { onTabIndexChange(AppTab.TIMETABLE.ordinal) },
+                                    onOpenAgenda = { onTabIndexChange(AppTab.AGENDA.ordinal) },
+                                    onAddCourse = {
+                                        onPushRoute(AppRoute.CourseEdit(courseId = null))
+                                    },
+                                )
 
-                            AppTab.TIMETABLE -> TimetableScreen(
-                                repository = repository,
-                                onEditCourse = { courseId -> onRouteChange(AppRoute.CourseEdit(courseId)) },
-                            )
+                                AppTab.TIMETABLE -> TimetableScreen(
+                                    repository = repository,
+                                    onEditCourse = { courseId, weekday, startSection ->
+                                        onPushRoute(
+                                            AppRoute.CourseEdit(
+                                                courseId = courseId,
+                                                weekday = weekday,
+                                                startSection = startSection,
+                                            ),
+                                        )
+                                    },
+                                    onOpenCourseManage = { onPushRoute(AppRoute.CourseManage) },
+                                    onOpenTimetableManage = { onPushRoute(AppRoute.SettingsTimetables) },
+                                )
 
-                            AppTab.AGENDA -> AgendaScreen(
-                                repository = repository,
-                                onOpenTimetable = { onTabIndexChange(AppTab.TIMETABLE.ordinal) },
-                            )
+                                AppTab.AGENDA -> AgendaScreen(
+                                    repository = repository,
+                                    onOpenTimetable = { onTabIndexChange(AppTab.TIMETABLE.ordinal) },
+                                )
 
-                            AppTab.COURSES -> CourseManageScreen(
-                                repository = repository,
-                                onEditCourse = { courseId -> onRouteChange(AppRoute.CourseEdit(courseId)) },
-                                onImport = { onRouteChange(AppRoute.Import) },
-                            )
-
-                            AppTab.SETTINGS -> SettingsScreen(
-                                repository = repository,
-                                importService = importService,
-                                codecs = codecs,
-                                onImport = { onRouteChange(AppRoute.Import) },
-                            )
-                        }
+                                AppTab.SETTINGS -> SettingsScreen(
+                                    repository = repository,
+                                    onOpenTimetables = { onPushRoute(AppRoute.SettingsTimetables) },
+                                    onOpenTerm = { onPushRoute(AppRoute.SettingsTerm) },
+                                    onOpenAppearance = { onPushRoute(AppRoute.SettingsAppearance) },
+                                    onOpenReminders = { onPushRoute(AppRoute.SettingsReminders) },
+                                    onOpenData = { onPushRoute(AppRoute.SettingsData) },
+                                    onOpenAbout = { onPushRoute(AppRoute.SettingsAbout) },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        if (route != AppRoute.Tabs) {
+        if (route != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -418,19 +426,58 @@ private fun AppContentArea(
                 contentAlignment = Alignment.TopCenter,
             ) {
                 Box(modifier = Modifier.fillMaxHeight().widthIn(max = Control.contentMaxWidth)) {
-                    when (val current = route) {
+                    when (route) {
+                        AppRoute.CourseManage -> CourseManageScreen(
+                            repository = repository,
+                            onEditCourse = { courseId ->
+                                onPushRoute(AppRoute.CourseEdit(courseId = courseId))
+                            },
+                            onImport = { onPushRoute(AppRoute.Import) },
+                            onBack = onPopRoute,
+                        )
+
                         is AppRoute.CourseEdit -> CourseEditScreen(
                             repository = repository,
-                            courseId = current.courseId,
-                            onDone = { onRouteChange(AppRoute.Tabs) },
+                            courseId = route.courseId,
+                            onDone = onPopRoute,
+                            weekday = route.weekday,
+                            startSection = route.startSection,
                         )
 
                         AppRoute.Import -> ImportScreen(
                             importService = importService,
-                            onClose = { onRouteChange(AppRoute.Tabs) },
+                            onClose = onPopRoute,
                         )
 
-                        AppRoute.Tabs -> Unit
+                        AppRoute.SettingsTimetables -> TimetableManageScreen(
+                            repository = repository,
+                            onBack = onPopRoute,
+                        )
+
+                        AppRoute.SettingsTerm -> TermSectionsScreen(
+                            repository = repository,
+                            onBack = onPopRoute,
+                        )
+
+                        AppRoute.SettingsAppearance -> AppearanceScreen(
+                            repository = repository,
+                            onBack = onPopRoute,
+                        )
+
+                        AppRoute.SettingsReminders -> RemindersScreen(
+                            repository = repository,
+                            onBack = onPopRoute,
+                        )
+
+                        AppRoute.SettingsData -> DataBackupScreen(
+                            repository = repository,
+                            importService = importService,
+                            codecs = codecs,
+                            onImport = { onPushRoute(AppRoute.Import) },
+                            onBack = onPopRoute,
+                        )
+
+                        AppRoute.SettingsAbout -> AboutScreen(onBack = onPopRoute)
                     }
                 }
             }
@@ -442,182 +489,8 @@ private fun AppContentArea(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .then(
-                    if (route == AppRoute.Tabs) {
-                        Modifier
-                    } else {
-                        Modifier.navigationBarsPadding()
-                    },
+                    if (route == null) Modifier else Modifier.navigationBarsPadding(),
                 ),
-        )
-    }
-}
-
-/* 宽屏左侧导航栏: 顶部品牌块,下方每个目标为图标加文字 */
-@Composable
-private fun AppNavRail(selectedIndex: Int, onSelect: (Int) -> Unit) {
-    val colors = LocalSemanticColors.current
-    val typography = LocalAppTypography.current
-    Column(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width(NAV_RAIL_WIDTH)
-            .background(colors.surface)
-            .statusBarsPadding()
-            .padding(vertical = Spacing.md, horizontal = Spacing.sm),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(BRAND_SIZE)
-                .background(colors.accentToday, RoundedCornerShape(Radii.control)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = BRAND_LETTER,
-                style = typography.heading,
-                color = colors.onAccent,
-            )
-        }
-        Spacer(modifier = Modifier.height(Spacing.lg))
-        AppTab.entries.forEachIndexed { index, tab ->
-            val selected = index == selectedIndex
-            val interaction = remember { MutableInteractionSource() }
-            val pressedColor = rememberPressedColor(interaction)
-            val background by animateColorAsState(
-                targetValue = if (selected) colors.accentContainer else Color.Transparent,
-                animationSpec = tween(durationMillis = Motion.SEGMENT_MILLIS),
-                label = "railBackground",
-            )
-            val contentColor by animateColorAsState(
-                targetValue = if (selected) colors.accentToday else colors.onSurfaceVariant,
-                animationSpec = tween(durationMillis = Motion.SEGMENT_MILLIS),
-                label = "railContent",
-            )
-            val icon = androidx.compose.ui.graphics.vector.ImageVector.vectorResource(tab.iconRes)
-            val shape = RoundedCornerShape(Radii.control)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = Spacing.xs)
-                    .clip(shape)
-                    .background(background)
-                    .background(pressedColor)
-                    .selectable(
-                        selected = selected,
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Tab,
-                        onClick = { onSelect(index) },
-                    )
-                    .padding(vertical = Spacing.sm),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(NAV_RAIL_ICON_SIZE),
-                )
-                Spacer(modifier = Modifier.height(Spacing.xxs))
-                Text(
-                    text = tab.label,
-                    style = typography.caption,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-/* 窄屏底部导航: 悬浮圆角面板,选中项填充浅强调色 */
-@Composable
-private fun AppBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit) {
-    val colors = LocalSemanticColors.current
-    val shape = RoundedCornerShape(Radii.panel)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.surface)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(Shadows.floating, shape, clip = false)
-                .clip(shape)
-                .background(colors.panel)
-                .border(StrokeWidth.hairline, colors.outlineVariant, shape)
-                .padding(BOTTOM_BAR_INSET),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AppTab.entries.forEachIndexed { index, tab ->
-                BottomTabItem(
-                    tab = tab,
-                    selected = index == selectedIndex,
-                    onClick = { onSelect(index) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-/* 单个导航项: 图标与标签上下排列,选中态由浅底与强调色共同表达 */
-@Composable
-private fun BottomTabItem(
-    tab: AppTab,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalSemanticColors.current
-    val typography = LocalAppTypography.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressedColor = rememberPressedColor(interaction)
-    val background by animateColorAsState(
-        targetValue = if (selected) colors.accentContainer else Color.Transparent,
-        animationSpec = tween(durationMillis = Motion.SEGMENT_MILLIS),
-        label = "tabBackground",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) colors.accentToday else colors.onSurfaceVariant,
-        animationSpec = tween(durationMillis = Motion.SEGMENT_MILLIS),
-        label = "tabContent",
-    )
-    val icon = androidx.compose.ui.graphics.vector.ImageVector.vectorResource(tab.iconRes)
-    val shape = RoundedCornerShape(Radii.control)
-    Column(
-        modifier = modifier
-            .heightIn(min = TAB_MIN_HEIGHT)
-            .clip(shape)
-            .background(background)
-            .background(pressedColor)
-            .selectable(
-                selected = selected,
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick,
-            )
-            .padding(vertical = Spacing.xs),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(TAB_ICON_SIZE),
-        )
-        Spacer(modifier = Modifier.height(Spacing.xxs))
-        Text(
-            text = tab.label,
-            style = typography.caption,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -633,22 +506,3 @@ private fun Modifier.blockPointerInput(): Modifier = pointerInput(Unit) {
         }
     }
 }
-
-/* 路由编码前缀 */
-private const val ROUTE_TABS = "tabs"
-private const val ROUTE_IMPORT = "import"
-private const val ROUTE_COURSE_PREFIX = "course:"
-
-/* 宽屏断点: 横向空间足够时改用左侧导航栏 */
-private val WIDE_LAYOUT_MIN_WIDTH = 840.dp
-
-/* 左侧导航栏宽度与品牌块 */
-private val NAV_RAIL_WIDTH = 92.dp
-private val NAV_RAIL_ICON_SIZE = 24.dp
-private val BRAND_SIZE = 44.dp
-private const val BRAND_LETTER = "S"
-
-/* 底部导航项尺寸 */
-private val TAB_MIN_HEIGHT = 56.dp
-private val TAB_ICON_SIZE = 24.dp
-private val BOTTOM_BAR_INSET = 4.dp

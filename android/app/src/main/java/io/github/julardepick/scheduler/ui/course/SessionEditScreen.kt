@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,6 +29,7 @@ import io.github.julardepick.scheduler.data.model.Session
 import io.github.julardepick.scheduler.domain.TimeFormat
 import io.github.julardepick.scheduler.ui.components.AppButton
 import io.github.julardepick.scheduler.ui.components.AppDialog
+import io.github.julardepick.scheduler.ui.icons.AppIcons
 import io.github.julardepick.scheduler.ui.components.AppDivider
 import io.github.julardepick.scheduler.ui.components.AppPanel
 import io.github.julardepick.scheduler.ui.components.AppSwitch
@@ -252,7 +251,7 @@ fun SessionEditScreen(
                     label = DELETE_LABEL,
                     confirmLabel = CONFIRM_DELETE_LABEL,
                     onConfirm = onDelete,
-                    icon = Icons.Default.Delete,
+                    icon = AppIcons.Delete,
                 )
                 Spacer(modifier = Modifier.width(Control.destructiveGap))
             }
