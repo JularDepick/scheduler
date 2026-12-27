@@ -380,6 +380,12 @@ private fun AppContentArea(
                                     onAddCourse = {
                                         onPushRoute(AppRoute.CourseEdit(courseId = null))
                                     },
+                                    onEditCourse = { courseId ->
+                                        onPushRoute(AppRoute.CourseEdit(courseId = courseId))
+                                    },
+                                    onOpenTimetables = {
+                                        onPushRoute(AppRoute.SettingsTimetables)
+                                    },
                                 )
 
                                 AppTab.TIMETABLE -> TimetableScreen(

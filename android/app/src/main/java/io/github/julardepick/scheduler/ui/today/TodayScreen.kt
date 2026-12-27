@@ -1,5 +1,6 @@
 package io.github.julardepick.scheduler.ui.today
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -22,20 +23,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -44,23 +49,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.julardepick.scheduler.data.model.Course
 import io.github.julardepick.scheduler.data.model.ScheduleEvent
+import io.github.julardepick.scheduler.data.model.Session
+import io.github.julardepick.scheduler.data.model.SessionAdjustment
+import io.github.julardepick.scheduler.data.model.Timetable
 import io.github.julardepick.scheduler.data.repository.SchedulerRepository
 import io.github.julardepick.scheduler.domain.DayClass
 import io.github.julardepick.scheduler.domain.DaySchedule
 import io.github.julardepick.scheduler.domain.DayScheduleQuery
 import io.github.julardepick.scheduler.domain.TimeFormat
 import io.github.julardepick.scheduler.domain.WeekMath
+import io.github.julardepick.scheduler.ui.agenda.EventEditDialog
 import io.github.julardepick.scheduler.ui.components.AppButton
+import io.github.julardepick.scheduler.ui.components.AppButtonTone
 import io.github.julardepick.scheduler.ui.components.AppDivider
-import io.github.julardepick.scheduler.ui.components.AppIconButton
 import io.github.julardepick.scheduler.ui.components.AppPanel
-import io.github.julardepick.scheduler.ui.components.AppTextButton
-import io.github.julardepick.scheduler.ui.components.AppTextTone
+import io.github.julardepick.scheduler.ui.components.EmptyHint
+import io.github.julardepick.scheduler.ui.components.LocalAppMessage
 import io.github.julardepick.scheduler.ui.components.PageHeader
 import io.github.julardepick.scheduler.ui.components.SectionTitle
 import io.github.julardepick.scheduler.ui.components.rememberNow
 import io.github.julardepick.scheduler.ui.components.rememberPressedColor
+import io.github.julardepick.scheduler.ui.icons.AppIcons
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalCourseColors
@@ -69,12 +80,43 @@ import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Shadows
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
+import io.github.julardepick.scheduler.ui.timetable.AdjustmentSheet
+import io.github.julardepick.scheduler.ui.timetable.CourseDetailSheet
+import io.github.julardepick.scheduler.ui.timetable.TimetableBlock
 import io.github.julardepick.scheduler.ui.timetable.TimetableReveal
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 
+/* 今日统一时间线条目,课程与日程按开始时间合并排序 */
+private sealed interface TodayEntry {
+    val key: String
+    val startMinute: Int
+    val title: String
+
+    data class CourseEntry(val dayClass: DayClass) : TodayEntry {
+        override val key: String = "course-" + dayClass.session.id
+        override val startMinute: Int = dayClass.span.startMinute
+        override val title: String = dayClass.course.name
+    }
+
+    data class EventEntry(val event: ScheduleEvent) : TodayEntry {
+        override val key: String = "event-" + event.id
+        override val startMinute: Int = event.startMinute ?: ALL_DAY_SORT_MINUTE
+        override val title: String = event.title
+    }
+}
+
+/* 调课编辑目标,携带课次与当天的原日期覆盖 */
+private data class AdjustmentTarget(
+    val session: Session,
+    val originalEpochDay: Long,
+    val existing: SessionAdjustment?,
+    val courseName: String,
+)
+
 /*
- * 今日页: 顶部日期与本周状态、当前或下一节课的渐变主卡,
- * 下方以卡片列表展示今日课程与今日日程;课程与日程均可直达对应标签页。
+ * 今日页: 顶部日期与周次状态、暖橙实色主卡展示当前或下一节课,
+ * 下方将今日课程与日程合并为统一时间线;课程进详情与调停课,日程可直接完成或进编辑。
  */
 @Composable
 fun TodayScreen(
@@ -83,9 +125,12 @@ fun TodayScreen(
     onOpenAgenda: () -> Unit,
     onAddCourse: () -> Unit,
     modifier: Modifier = Modifier,
+    onEditCourse: (String) -> Unit = {},
+    onOpenTimetables: () -> Unit = {},
 ) {
     val data by repository.data.collectAsState()
     val colors = LocalSemanticColors.current
+    val message = LocalAppMessage.current
     val now = rememberNow()
     val today = now.toLocalDate()
     val todayEpochDay = today.toEpochDay()
@@ -94,18 +139,45 @@ fun TodayScreen(
     val schedule = remember(data, timetable?.id, todayEpochDay) {
         DayScheduleQuery.of(data, timetable?.id, today)
     }
-    val events = remember(data.events, todayEpochDay) {
-        data.events
-            .filter { it.epochDay == todayEpochDay }
-            .sortedWith(compareBy<ScheduleEvent>({ it.startMinute ?: -1 }, { it.title }))
+    val todayEvents = remember(data.events, todayEpochDay) {
+        data.events.filter { it.epochDay == todayEpochDay }
     }
-    val minuteOfDay = now.hour * 60 + now.minute
+    val timeline = remember(schedule.classes, todayEvents) {
+        buildList<TodayEntry> {
+            schedule.classes.forEach { add(TodayEntry.CourseEntry(it)) }
+            todayEvents.forEach { add(TodayEntry.EventEntry(it)) }
+        }.sortedWith(
+            compareBy<TodayEntry>(
+                { it.startMinute },
+                { if (it is TodayEntry.CourseEntry) 0 else 1 },
+                { it.title },
+                { it.key },
+            ),
+        )
+    }
+    val coursesById = remember(data.courses) { data.courses.associateBy { it.id } }
+    val courses = remember(data.courses) { data.courses.sortedBy { it.name } }
+    val minuteOfDay = now.hour * MINUTES_PER_HOUR + now.minute
     val current = schedule.classes.firstOrNull {
         minuteOfDay >= it.span.startMinute && minuteOfDay < it.span.endMinute
     }
     val next = schedule.classes.firstOrNull { it.span.startMinute > minuteOfDay }
     val hasCourses = data.courses.any { it.timetableId == timetable?.id }
-    /* 打开课表时定位到当前周,避免停留在之前浏览的周次 */
+    val weekStatus = when {
+        timetable == null -> WEEK_NO_TIMETABLE
+        schedule.inTerm -> "第 " + schedule.week + " 周"
+        (schedule.week ?: 0) < FIRST_WEEK -> WEEK_NOT_STARTED
+        else -> WEEK_ENDED
+    }
+
+    var detailSessionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var adjustmentTarget by remember { mutableStateOf<AdjustmentTarget?>(null) }
+    var editorOpen by rememberSaveable { mutableStateOf(false) }
+    var editingEventId by rememberSaveable { mutableStateOf<String?>(null) }
+    var highlightSessionId by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    val revealVersion = TodayReveal.version
+
     val openTimetable: () -> Unit = {
         val target = timetable
         if (target != null) {
@@ -118,29 +190,38 @@ fun TodayScreen(
         }
         onOpenTimetable()
     }
-    val weekStatus = when {
-        timetable == null -> "暂无课表"
-        schedule.inTerm -> "第 " + schedule.week + " 周"
-        (schedule.week ?: 0) < FIRST_WEEK -> "学期未开始"
-        else -> "学期已结束"
+
+    fun openEventEditor(event: ScheduleEvent?) {
+        editingEventId = event?.id
+        editorOpen = true
     }
 
-    Column(modifier = modifier.fillMaxHeight().widthIn(max = Control.contentMaxWidth)) {
+    /* 深链定位到今日课程时滚动并短暂高亮对应行 */
+    LaunchedEffect(revealVersion, timeline) {
+        val pending = TodayReveal.take() ?: return@LaunchedEffect
+        val targetId = pending.sessionId ?: return@LaunchedEffect
+        val index = timeline.indexOfFirst {
+            it is TodayEntry.CourseEntry && it.dayClass.session.id == targetId
+        }
+        if (index < 0) return@LaunchedEffect
+        highlightSessionId = targetId
+        listState.animateScrollToItem(TIMELINE_ITEM_OFFSET + index)
+        delay(HIGHLIGHT_MILLIS)
+        highlightSessionId = null
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .widthIn(max = Control.contentMaxWidth),
+    ) {
         PageHeader(
             title = "今日",
             subtitle = TimeFormat.monthDayLabel(today) + " " + TimeFormat.weekDay(today) + " · " + weekStatus,
-            actions = {
-                AppIconButton(
-                    icon = io.github.julardepick.scheduler.ui.icons.AppIcons.Add,
-                    contentDescription = "添加课程",
-                    onClick = onAddCourse,
-                    tint = colors.accentToday,
-                    tonal = true,
-                )
-            },
         )
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
+            state = listState,
             contentPadding = PaddingValues(bottom = Spacing.xxl),
         ) {
             item(key = "hero") {
@@ -149,133 +230,227 @@ fun TodayScreen(
                     current = current,
                     next = next,
                     minuteOfDay = minuteOfDay,
+                    width = Modifier.padding(horizontal = Spacing.pageHorizontal, vertical = Spacing.sm),
                 )
             }
-            item(key = "classes-header") {
+            item(key = "actions") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.pageHorizontal, vertical = Spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                ) {
+                    AppButton(
+                        label = "添加日程",
+                        onClick = { openEventEditor(null) },
+                        modifier = Modifier.weight(1f),
+                        fillWidth = true,
+                    )
+                    AppButton(
+                        label = "查看本周",
+                        onClick = openTimetable,
+                        modifier = Modifier.weight(1f),
+                        tone = AppButtonTone.Secondary,
+                        fillWidth = true,
+                    )
+                }
+            }
+            item(key = "timeline-title") {
                 SectionTitle(
-                    title = "今日课程",
-                    subtitle = if (schedule.classes.isEmpty()) null else schedule.classes.size.toString() + " 节",
-                    actionLabel = if (hasCourses) "查看课表" else null,
-                    onAction = openTimetable,
+                    title = "今日安排",
+                    subtitle = if (timeline.isEmpty()) {
+                        null
+                    } else {
+                        schedule.classes.size.toString() + " 节课程 · " + todayEvents.size + " 项日程"
+                    },
+                    actionLabel = if (data.events.isNotEmpty()) "打开日程" else null,
+                    onAction = if (data.events.isNotEmpty()) onOpenAgenda else null,
                 )
             }
-            if (schedule.classes.isEmpty()) {
-                item(key = "classes-empty") {
-                    EmptyCourseCard(
+            if (timeline.isEmpty()) {
+                item(key = "timeline-empty") {
+                    TodayEmptyState(
                         schedule = schedule,
                         hasCourses = hasCourses,
                         onAddCourse = onAddCourse,
+                        onAddEvent = { openEventEditor(null) },
                         onOpenTimetable = openTimetable,
+                        onOpenTimetables = onOpenTimetables,
                     )
                 }
             } else {
-                items(items = schedule.classes, key = { it.session.id }) { item ->
-                    TodayClassCard(item = item, minuteOfDay = minuteOfDay, onClick = openTimetable)
-                }
-            }
-            item(key = "events-header") {
-                SectionTitle(
-                    title = "今日日程",
-                    subtitle = if (events.isEmpty()) null else events.size.toString() + " 项",
-                    actionLabel = if (events.isNotEmpty()) "打开日程" else null,
-                    onAction = onOpenAgenda,
-                )
-            }
-            item(key = "events-body") {
-                if (events.isEmpty()) {
+                item(key = "timeline-list") {
                     AppPanel(
-                        modifier = Modifier.padding(horizontal = Spacing.pageHorizontal, vertical = CARD_GAP),
-                        padding = Spacing.lg,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "今天没有日程",
-                                style = LocalAppTypography.current.body,
-                                color = colors.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
-                            AppTextButton(
-                                label = "添加日程",
-                                onClick = onOpenAgenda,
-                                tone = AppTextTone.Accent,
-                            )
-                        }
-                    }
-                } else {
-                    AppPanel(
-                        modifier = Modifier.padding(horizontal = Spacing.pageHorizontal, vertical = CARD_GAP),
+                        modifier = Modifier.padding(horizontal = Spacing.pageHorizontal, vertical = Spacing.xs),
                         padding = 0.dp,
                     ) {
-                        events.forEachIndexed { index, event ->
-                            if (index > 0) AppDivider()
-                            TodayEventRow(
-                                event = event,
-                                onToggleDone = { done -> repository.setEventDone(event.id, done) },
-                                onClick = onOpenAgenda,
-                            )
+                        timeline.forEachIndexed { index, entry ->
+                            if (index > 0) {
+                                AppDivider(
+                                    modifier = Modifier.padding(start = TIMELINE_DIVIDER_START),
+                                )
+                            }
+                            when (entry) {
+                                is TodayEntry.CourseEntry -> {
+                                    val dayClass = entry.dayClass
+                                    TimelineRow(
+                                        startText = TimeFormat.clock(dayClass.span.startMinute),
+                                        endText = TimeFormat.clock(dayClass.span.endMinute),
+                                        title = dayClass.course.name,
+                                        subtitle = courseSubtitle(dayClass),
+                                        accent = LocalCourseColors.current[dayClass.course.colorKey].border,
+                                        highlighted = highlightSessionId == dayClass.session.id,
+                                        done = null,
+                                        onClickLabel = "查看课程详情",
+                                        onClick = { detailSessionId = dayClass.session.id },
+                                    )
+                                }
+
+                                is TodayEntry.EventEntry -> {
+                                    val event = entry.event
+                                    val timeText = eventTimeTexts(event)
+                                    TimelineRow(
+                                        startText = timeText.first,
+                                        endText = timeText.second,
+                                        title = event.title,
+                                        subtitle = eventSubtitle(event, coursesById[event.courseId]?.name),
+                                        accent = colors.accentToday,
+                                        highlighted = false,
+                                        done = event.done,
+                                        onClickLabel = "编辑日程",
+                                        onClick = { openEventEditor(event) },
+                                        onToggleDone = { done -> repository.setEventDone(event.id, done) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+    val detailClass = detailSessionId?.let { id ->
+        schedule.classes.firstOrNull { it.session.id == id }
+    }
+    if (detailClass != null && timetable != null) {
+        val block = TimetableBlock(
+            weekday = today.dayOfWeek.value,
+            date = today,
+            dayClass = detailClass,
+        )
+        CourseDetailSheet(
+            repository = repository,
+            timetable = timetable,
+            block = block,
+            week = schedule.week ?: 0,
+            onDismiss = { detailSessionId = null },
+            onEdit = {
+                detailSessionId = null
+                onEditCourse(detailClass.course.id)
+            },
+            onAdjust = { session, originalEpochDay, existing ->
+                detailSessionId = null
+                adjustmentTarget = AdjustmentTarget(
+                    session = session,
+                    originalEpochDay = originalEpochDay,
+                    existing = existing,
+                    courseName = detailClass.course.name,
+                )
+            },
+        )
+    }
+
+    val target = adjustmentTarget
+    if (target != null && timetable != null) {
+        AdjustmentSheet(
+            repository = repository,
+            timetable = timetable,
+            session = target.session,
+            courseName = target.courseName,
+            originalEpochDay = target.originalEpochDay,
+            existing = target.existing,
+            onDismiss = { adjustmentTarget = null },
+        )
+    }
+
+    if (editorOpen) {
+        val editing = editingEventId?.let { id -> data.events.firstOrNull { it.id == id } }
+        EventEditDialog(
+            initial = editing,
+            defaultEpochDay = todayEpochDay,
+            courses = courses,
+            onDismiss = {
+                editorOpen = false
+                editingEventId = null
+            },
+            onConfirm = { event ->
+                val saved = if (event.id.isEmpty()) {
+                    event.copy(id = repository.newId(EVENT_ID_PREFIX))
+                } else {
+                    event
+                }
+                repository.upsertEvent(saved)
+                editorOpen = false
+                editingEventId = null
+                message.show(if (editing == null) "已添加日程" else "已保存日程")
+            },
+            onDelete = if (editing == null) {
+                null
+            } else {
+                {
+                    repository.deleteEvent(editing.id)
+                    editorOpen = false
+                    editingEventId = null
+                    message.showUndo(
+                        text = "已删除日程「" + editing.title + "」",
+                        onUndo = { repository.upsertEvent(editing) },
+                    )
+                }
+            },
+        )
+    }
 }
 
-/* 渐变主卡: 展示当前或下一节课,进行中时附进度条 */
+/* 暖橙实色主卡: 展示当前或下一节课、起止时间与进行中进度 */
 @Composable
 private fun TodayHero(
     schedule: DaySchedule,
     current: DayClass?,
     next: DayClass?,
     minuteOfDay: Int,
+    width: Modifier = Modifier,
 ) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
     val shape = RoundedCornerShape(Radii.hero)
-    val brush = Brush.linearGradient(listOf(colors.accentToday, colors.accentCurrent))
     val timetable = schedule.timetable
     Box(
-        modifier = Modifier
-            .padding(horizontal = Spacing.pageHorizontal, vertical = CARD_GAP)
+        modifier = width
             .fillMaxWidth()
-            .shadow(Shadows.floating, shape, clip = false)
+            .shadow(Shadows.hero, shape, clip = false)
             .clip(shape)
-            .background(brush),
+            .background(colors.accentToday),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(Spacing.xl)) {
             if (schedule.inTerm) {
                 val focus = current ?: next
                 if (focus != null) {
-                    val status = when {
-                        current != null -> {
-                            val remain = (focus.span.endMinute - minuteOfDay).coerceAtLeast(0)
-                            "正在上课 · 还剩 " + remain + " 分钟"
-                        }
-
-                        else -> {
-                            val wait = (focus.span.startMinute - minuteOfDay).coerceAtLeast(0)
-                            if (wait <= 60) "下一节 · " + wait + " 分钟后" else "下一节"
-                        }
-                    }
-                    val detail = buildString {
-                        append(sectionsText(focus))
-                        if (focus.session.location.isNotBlank()) {
-                            append(" · ")
-                            append(focus.session.location)
-                        }
-                        val teacher = focus.session.teacher.ifBlank { focus.course.teacher }
-                        if (teacher.isNotBlank()) {
-                            append(" · ")
-                            append(teacher)
-                        }
+                    val status = if (current != null) {
+                        val remain = (focus.span.endMinute - minuteOfDay).coerceAtLeast(0)
+                        "正在上课 · 还剩 " + remain + " 分钟"
+                    } else {
+                        val wait = (focus.span.startMinute - minuteOfDay).coerceAtLeast(0)
+                        "下一节 · 还有 " + wait + " 分钟"
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = status,
                                 style = typography.label,
-                                color = colors.onAccent.copy(alpha = 0.86f),
+                                color = colors.onAccent.copy(alpha = HERO_SECONDARY_ALPHA),
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(modifier = Modifier.height(Spacing.xs))
                             Text(
@@ -287,9 +462,9 @@ private fun TodayHero(
                             )
                             Spacer(modifier = Modifier.height(Spacing.sm))
                             Text(
-                                text = detail,
+                                text = courseSubtitle(focus),
                                 style = typography.body,
-                                color = colors.onAccent.copy(alpha = 0.9f),
+                                color = colors.onAccent.copy(alpha = HERO_SECONDARY_ALPHA),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -298,14 +473,14 @@ private fun TodayHero(
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 text = TimeFormat.clock(focus.span.startMinute),
-                                style = typography.title,
+                                style = typography.numericDisplay,
                                 color = colors.onAccent,
                                 maxLines = 1,
                             )
                             Text(
                                 text = "至 " + TimeFormat.clock(focus.span.endMinute),
-                                style = typography.caption,
-                                color = colors.onAccent.copy(alpha = 0.86f),
+                                style = typography.numeric,
+                                color = colors.onAccent.copy(alpha = HERO_SECONDARY_ALPHA),
                                 maxLines = 1,
                             )
                         }
@@ -319,15 +494,17 @@ private fun TodayHero(
                             animationSpec = tween(durationMillis = PROGRESS_ANIM_MILLIS),
                             label = "classProgress",
                         )
+                        val trackColor by animateColorAsState(
+                            targetValue = colors.onAccent.copy(alpha = HERO_TRACK_ALPHA),
+                            animationSpec = tween(durationMillis = PROGRESS_ANIM_MILLIS),
+                            label = "classProgressTrack",
+                        )
                         Spacer(modifier = Modifier.height(Spacing.lg))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(PROGRESS_HEIGHT)
-                                .background(
-                                    colors.onAccent.copy(alpha = 0.24f),
-                                    RoundedCornerShape(Radii.pill),
-                                ),
+                                .background(trackColor, RoundedCornerShape(Radii.pill)),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -346,9 +523,13 @@ private fun TodayHero(
                     )
                     Spacer(modifier = Modifier.height(Spacing.sm))
                     Text(
-                        text = if (schedule.classes.isEmpty()) "好好休息,或去课表看看本周安排。" else "今天的课程已经全部结束。",
+                        text = if (schedule.classes.isEmpty()) {
+                            "可以添加日程,或查看本周安排。"
+                        } else {
+                            "今天的课程已经全部结束。"
+                        },
                         style = typography.body,
-                        color = colors.onAccent.copy(alpha = 0.9f),
+                        color = colors.onAccent.copy(alpha = HERO_SECONDARY_ALPHA),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -360,10 +541,9 @@ private fun TodayHero(
                     else -> "学期已结束"
                 }
                 val detail = when {
-                    timetable == null -> "去设置里新建课表,开始安排你的课程。"
+                    timetable == null -> "前往课表管理新建课表,开始安排课程与日程。"
                     (schedule.week ?: 0) < FIRST_WEEK ->
-                        "第 1 周从 " + TimeFormat.date(WeekMath.startDate(timetable)) + " 开始"
-
+                        "第 1 周从 " + TimeFormat.date(WeekMath.startDate(timetable)) + " 开始。"
                     else -> "本课表共 " + timetable.totalWeeks + " 周,当前不在学期内。"
                 }
                 Text(
@@ -376,7 +556,7 @@ private fun TodayHero(
                 Text(
                     text = detail,
                     style = typography.body,
-                    color = colors.onAccent.copy(alpha = 0.9f),
+                    color = colors.onAccent.copy(alpha = HERO_SECONDARY_ALPHA),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -385,216 +565,115 @@ private fun TodayHero(
     }
 }
 
-/* 今日课程卡: 左侧时间与课程色条,中部课程名与明细,右侧状态胶囊 */
+/* 时间线单行: 左侧时间列与类型色条,中部主信息,日程行尾直接勾选完成 */
 @Composable
-private fun TodayClassCard(item: DayClass, minuteOfDay: Int, onClick: () -> Unit) {
+private fun TimelineRow(
+    startText: String,
+    endText: String?,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    highlighted: Boolean,
+    done: Boolean?,
+    onClickLabel: String,
+    onClick: () -> Unit,
+    onToggleDone: ((Boolean) -> Unit)? = null,
+) {
     val colors = LocalSemanticColors.current
     val typography = LocalAppTypography.current
-    val palette = LocalCourseColors.current[item.course.colorKey]
     val interaction = remember { MutableInteractionSource() }
     val pressedColor = rememberPressedColor(interaction)
-    val shape = RoundedCornerShape(Radii.panel)
-    val ongoing = minuteOfDay >= item.span.startMinute && minuteOfDay < item.span.endMinute
-    val ended = minuteOfDay >= item.span.endMinute
-    val container = if (ongoing) colors.accentContainer else colors.panel
-    val teacher = item.session.teacher.ifBlank { item.course.teacher }
-    val detail = buildList {
-        add(sectionsText(item))
-        if (item.session.location.isNotBlank()) add(item.session.location)
-        if (teacher.isNotBlank()) add(teacher)
-    }.joinToString(" · ")
-    val state = when {
-        ongoing -> "进行中"
-        ended -> "已结束"
-        else -> {
-            val wait = item.span.startMinute - minuteOfDay
-            if (wait <= 60) wait.toString() + " 分钟后" else null
-        }
+    val contentColor = when {
+        highlighted -> colors.onAccentContainer
+        done == true -> colors.onSurfaceVariant
+        else -> colors.onSurface
+    }
+    val secondaryColor = if (highlighted) {
+        colors.onAccentContainer.copy(alpha = SECONDARY_ALPHA)
+    } else {
+        colors.onSurfaceVariant
+    }
+    val container = when {
+        highlighted -> colors.accentContainer
+        else -> Color.Transparent
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Spacing.pageHorizontal, vertical = CARD_GAP)
-            .shadow(Shadows.card, shape, clip = false)
-            .clip(shape)
+            .heightIn(min = TIMELINE_ROW_MIN_HEIGHT)
             .background(container)
             .background(pressedColor)
-            .border(
-                StrokeWidth.hairline,
-                if (ongoing) colors.accentToday.copy(alpha = 0.5f) else colors.outlineVariant,
-                shape,
-            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
-                onClickLabel = "查看课表",
+                onClickLabel = onClickLabel,
                 onClick = onClick,
             )
-            .padding(Spacing.lg),
+            .padding(start = Spacing.lg, end = Spacing.xs, top = Spacing.sm, bottom = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.width(TIME_COLUMN_WIDTH)) {
             Text(
-                text = TimeFormat.clock(item.span.startMinute),
+                text = startText,
                 style = typography.label.copy(fontWeight = FontWeight.SemiBold),
-                color = if (ongoing) colors.accentToday else colors.onSurface,
+                color = contentColor,
                 maxLines = 1,
             )
-            Text(
-                text = TimeFormat.clock(item.span.endMinute),
-                style = typography.caption,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-            )
+            if (endText != null) {
+                Text(
+                    text = endText,
+                    style = typography.numeric,
+                    color = secondaryColor,
+                    maxLines = 1,
+                )
+            }
         }
-        Spacer(modifier = Modifier.width(Spacing.md))
+        Spacer(modifier = Modifier.width(Spacing.sm))
         Box(
             modifier = Modifier
                 .width(ACCENT_WIDTH)
                 .height(ACCENT_HEIGHT)
-                .background(palette.border, RoundedCornerShape(Radii.control)),
+                .background(accent, RoundedCornerShape(Radii.control)),
         )
         Spacer(modifier = Modifier.width(Spacing.md))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.course.name,
-                style = typography.body.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(Spacing.xxs))
-            Text(
-                text = detail,
-                style = typography.caption,
-                color = colors.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (state != null) {
-            Spacer(modifier = Modifier.width(Spacing.sm))
-            Text(
-                text = state,
-                style = typography.caption.copy(fontWeight = FontWeight.Medium),
-                color = if (ongoing) colors.accentToday else colors.onSurfaceVariant,
-                maxLines = 1,
-                modifier = Modifier
-                    .background(
-                        if (ongoing) colors.accentToday.copy(alpha = 0.14f) else colors.surfaceVariant,
-                        RoundedCornerShape(Radii.pill),
-                    )
-                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-            )
-        }
-    }
-}
-
-/* 今日无课时的卡片,按是否已有课程给出添加入口或查看课表入口 */
-@Composable
-private fun EmptyCourseCard(
-    schedule: DaySchedule,
-    hasCourses: Boolean,
-    onAddCourse: () -> Unit,
-    onOpenTimetable: () -> Unit,
-) {
-    val colors = LocalSemanticColors.current
-    val typography = LocalAppTypography.current
-    val title = when {
-        schedule.timetable == null -> "还没有课表"
-        !schedule.inTerm && (schedule.week ?: 0) < FIRST_WEEK -> "学期尚未开始"
-        !schedule.inTerm -> "学期已结束"
-        else -> "今天没有课"
-    }
-    AppPanel(
-        modifier = Modifier.padding(horizontal = Spacing.pageHorizontal, vertical = CARD_GAP),
-        padding = Spacing.lg,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = typography.body.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.onSurface,
-                )
-                if (hasCourses && schedule.inTerm) {
-                    Spacer(modifier = Modifier.height(Spacing.xxs))
-                    Text(
-                        text = "好好休息,或去课表看看本周安排。",
-                        style = typography.caption,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-            }
-            when {
-                schedule.timetable != null && !hasCourses ->
-                    AppButton(label = "添加课程", onClick = onAddCourse)
-
-                hasCourses -> AppTextButton(
-                    label = "查看课表",
-                    onClick = onOpenTimetable,
-                    tone = AppTextTone.Accent,
-                )
-            }
-        }
-    }
-}
-
-/* 今日日程行,行首可切换完成状态,整行进入日程页 */
-@Composable
-private fun TodayEventRow(event: ScheduleEvent, onToggleDone: (Boolean) -> Unit, onClick: () -> Unit) {
-    val colors = LocalSemanticColors.current
-    val typography = LocalAppTypography.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressedColor = rememberPressedColor(interaction)
-    val subtitle = buildString {
-        append(eventTimeText(event))
-        if (event.note.isNotBlank()) {
-            append(" · ")
-            append(event.note)
-        }
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = EVENT_ROW_MIN_HEIGHT)
-            .background(pressedColor)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = "打开日程",
-                onClick = onClick,
-            )
-            .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DoneToggle(done = event.done, onToggle = onToggleDone)
         Column(
-            modifier = Modifier.weight(1f).padding(vertical = Spacing.sm),
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
         ) {
             Text(
-                text = event.title,
-                style = typography.body.copy(fontWeight = FontWeight.Medium),
-                color = if (event.done) colors.onSurfaceVariant else colors.onSurface,
-                textDecoration = if (event.done) TextDecoration.LineThrough else TextDecoration.None,
+                text = title,
+                style = typography.body.copy(fontWeight = FontWeight.SemiBold),
+                color = contentColor,
+                textDecoration = if (done == true) TextDecoration.LineThrough else TextDecoration.None,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,
                 style = typography.caption,
-                color = colors.onSurfaceVariant,
+                color = secondaryColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onToggleDone != null && done != null) {
+            Spacer(modifier = Modifier.width(Spacing.xs))
+            DoneToggle(done = done, onToggle = onToggleDone)
+        } else {
+            Icon(
+                imageVector = AppIcons.ChevronRight,
+                contentDescription = null,
+                tint = secondaryColor,
+                modifier = Modifier.padding(horizontal = Spacing.xs).size(CHEVRON_SIZE),
             )
         }
     }
 }
 
-/* 完成切换按钮,命中区 48dp */
+/* 日程完成切换,命中区 48dp,圆环或实心对勾双通道 */
 @Composable
 private fun DoneToggle(done: Boolean, onToggle: (Boolean) -> Unit) {
     val colors = LocalSemanticColors.current
@@ -610,7 +689,7 @@ private fun DoneToggle(done: Boolean, onToggle: (Boolean) -> Unit) {
                 role = Role.Checkbox,
                 onValueChange = onToggle,
             )
-            .semantics { stateDescription = if (done) DONE_STATE else UNDONE_STATE },
+            .semantics { stateDescription = if (done) STATE_DONE else STATE_UNDONE },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -627,7 +706,7 @@ private fun DoneToggle(done: Boolean, onToggle: (Boolean) -> Unit) {
         ) {
             if (done) {
                 Icon(
-                    imageVector = io.github.julardepick.scheduler.ui.icons.AppIcons.Check,
+                    imageVector = AppIcons.Check,
                     contentDescription = null,
                     tint = colors.onAccent,
                     modifier = Modifier.size(CHECK_SIZE),
@@ -637,31 +716,125 @@ private fun DoneToggle(done: Boolean, onToggle: (Boolean) -> Unit) {
     }
 }
 
-private fun sectionsText(item: DayClass): String =
-    if (item.session.startSection == item.session.endSection) {
-        "第 " + item.session.startSection + " 节"
-    } else {
-        "第 " + item.session.startSection + "-" + item.session.endSection + " 节"
+/* 今日无课程与日程时的空态,按无课表、学期外、无课程与当日空区分动作 */
+@Composable
+private fun TodayEmptyState(
+    schedule: DaySchedule,
+    hasCourses: Boolean,
+    onAddCourse: () -> Unit,
+    onAddEvent: () -> Unit,
+    onOpenTimetable: () -> Unit,
+    onOpenTimetables: () -> Unit,
+) {
+    val timetable = schedule.timetable
+    val week = schedule.week ?: 0
+    val noTimetable = timetable == null
+    val beforeTerm = !schedule.inTerm && week < FIRST_WEEK
+    val afterTerm = !schedule.inTerm && week >= FIRST_WEEK
+    val noCourses = schedule.inTerm && !hasCourses
+    val title = when {
+        noTimetable -> "还没有课表"
+        beforeTerm -> "学期尚未开始"
+        afterTerm -> "学期已结束"
+        noCourses -> "还没有课程"
+        else -> "今天没有课程或日程"
     }
-
-private fun eventTimeText(event: ScheduleEvent): String {
-    if (event.isAllDay) return "全天"
-    val start = event.startMinute ?: return "全天"
-    val end = event.endMinute ?: return TimeFormat.clock(start)
-    return TimeFormat.clockRange(start, end)
+    val icon = when {
+        noTimetable -> AppIcons.Timetable
+        beforeTerm || afterTerm -> AppIcons.Calendar
+        noCourses -> AppIcons.Book
+        else -> AppIcons.Agenda
+    }
+    val primaryLabel = when {
+        noTimetable -> "去设置"
+        beforeTerm || afterTerm -> "查看课表"
+        noCourses -> "添加课程"
+        else -> "添加日程"
+    }
+    val primaryAction: () -> Unit = when {
+        noTimetable -> onOpenTimetables
+        beforeTerm || afterTerm -> onOpenTimetable
+        noCourses -> onAddCourse
+        else -> onAddEvent
+    }
+    val secondaryLabel: String?
+    val secondaryAction: (() -> Unit)?
+    if (noTimetable || beforeTerm || afterTerm || noCourses) {
+        secondaryLabel = "添加日程"
+        secondaryAction = onAddEvent
+    } else {
+        secondaryLabel = "查看课表"
+        secondaryAction = onOpenTimetable
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(EMPTY_STATE_HEIGHT)
+            .padding(horizontal = Spacing.pageHorizontal),
+    ) {
+        EmptyHint(
+            text = title,
+            icon = icon,
+            actionLabel = primaryLabel,
+            onAction = primaryAction,
+            secondaryLabel = secondaryLabel,
+            onSecondary = secondaryAction,
+        )
+    }
 }
 
+/* 课程副行: 类型、节次、地点、教师与调停课标记 */
+private fun courseSubtitle(item: DayClass): String = buildList {
+    add("课程")
+    add(sectionsLabel(item.session.startSection, item.session.endSection))
+    if (item.session.location.isNotBlank()) add(item.session.location)
+    val teacher = item.session.teacher.ifBlank { item.course.teacher }
+    if (teacher.isNotBlank()) add(teacher)
+    if (item.adjusted) add("已调课")
+    if (item.movedIn) add("调入本日")
+}.joinToString(DETAIL_SEPARATOR)
+
+/* 日程副行: 类型、关联课程与备注 */
+private fun eventSubtitle(event: ScheduleEvent, courseName: String?): String = buildList {
+    add("日程")
+    if (!courseName.isNullOrBlank()) add("关联 " + courseName)
+    if (event.note.isNotBlank()) add(event.note)
+}.joinToString(DETAIL_SEPARATOR)
+
+/* 日程时间列文本,全天不区分起止 */
+private fun eventTimeTexts(event: ScheduleEvent): Pair<String, String?> {
+    if (event.isAllDay) return "全天" to null
+    val start = event.startMinute ?: return "全天" to null
+    val end = event.endMinute
+    return TimeFormat.clock(start) to end?.let(TimeFormat::clock)
+}
+
+private fun sectionsLabel(start: Int, end: Int): String =
+    if (start == end) "第 " + start + " 节" else "第 " + start + "-" + end + " 节"
+
 private const val FIRST_WEEK = 1
-
-private const val DONE_STATE = "已完成"
-private const val UNDONE_STATE = "未完成"
-
-private val TIME_COLUMN_WIDTH = 56.dp
+private const val MINUTES_PER_HOUR = 60
+private const val ALL_DAY_SORT_MINUTE = -1
+private const val EVENT_ID_PREFIX = "e"
+private const val HIGHLIGHT_MILLIS = 4000L
+private const val PROGRESS_ANIM_MILLIS = 300
+private const val TIMELINE_ITEM_OFFSET = 3
+private const val DETAIL_SEPARATOR = " · "
+private const val HERO_SECONDARY_ALPHA = 0.90f
+private const val HERO_TRACK_ALPHA = 0.24f
+private const val SECONDARY_ALPHA = 0.82f
+private const val STATE_DONE = "已完成"
+private const val STATE_UNDONE = "未完成"
+private const val WEEK_NO_TIMETABLE = "暂无课表"
+private const val WEEK_NOT_STARTED = "学期未开始"
+private const val WEEK_ENDED = "学期已结束"
+private val TIME_COLUMN_WIDTH = 52.dp
 private val ACCENT_WIDTH = 4.dp
 private val ACCENT_HEIGHT = 40.dp
-private val CARD_GAP = 4.dp
 private val PROGRESS_HEIGHT = 6.dp
-private val EVENT_ROW_MIN_HEIGHT = 56.dp
-private val MARK_SIZE = 22.dp
+private val MARK_SIZE = 24.dp
 private val CHECK_SIZE = 16.dp
-private const val PROGRESS_ANIM_MILLIS = 300
+private val CHEVRON_SIZE = 24.dp
+private val TIMELINE_ROW_MIN_HEIGHT = 68.dp
+private val EMPTY_STATE_HEIGHT = 280.dp
+private val TIMELINE_DIVIDER_START = 72.dp
