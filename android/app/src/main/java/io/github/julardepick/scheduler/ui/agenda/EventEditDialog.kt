@@ -12,10 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -25,8 +25,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.github.julardepick.scheduler.data.model.Course
 import io.github.julardepick.scheduler.data.model.ScheduleEvent
 import io.github.julardepick.scheduler.domain.TimeFormat
+import io.github.julardepick.scheduler.ui.components.AppButton
+import io.github.julardepick.scheduler.ui.components.AppButtonTone
 import io.github.julardepick.scheduler.ui.components.AppDialog
 import io.github.julardepick.scheduler.ui.components.AppDivider
+import io.github.julardepick.scheduler.ui.components.AppSheet
 import io.github.julardepick.scheduler.ui.components.AppSwitch
 import io.github.julardepick.scheduler.ui.components.ChoiceRow
 import io.github.julardepick.scheduler.ui.components.ConfirmActionButton
@@ -34,6 +37,7 @@ import io.github.julardepick.scheduler.ui.components.DatePickerPanel
 import io.github.julardepick.scheduler.ui.components.TextInput
 import io.github.julardepick.scheduler.ui.components.TimePickerPanel
 import io.github.julardepick.scheduler.ui.components.rememberPressedColor
+import io.github.julardepick.scheduler.ui.icons.AppIcons
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
@@ -44,8 +48,8 @@ import java.time.LocalDate
 private enum class TimeTarget { START, END }
 
 /*
- * 日程编辑表单。容器取自绘对话框,动作条固定在底部并随输入法上移;
- * 日期与时间各自打开自绘选择面板,关联课程折叠为一行选择器。
+ * 日程编辑底部面板。标题、表单与固定动作条组成整张面板,日期与时间使用自绘选择面板;
+ * 关联课程在表单内显示一行摘要,点击后打开选择面板;关闭前拦截未保存草稿。
  */
 @Composable
 fun EventEditDialog(
@@ -75,9 +79,11 @@ fun EventEditDialog(
     var choosingCourse by rememberSaveable { mutableStateOf(false) }
     var confirmingDiscard by rememberSaveable { mutableStateOf(false) }
 
-    val courseName = courses.firstOrNull { it.id == courseId }?.name
+    val selectedCourse = courses.firstOrNull { it.id == courseId }
+    val courseName = selectedCourse?.name
     val titleError = if (titleTouched && title.isBlank()) ERROR_TITLE_BLANK else null
     val timeError = if (!allDay && endMinute <= startMinute) ERROR_TIME_ORDER else null
+    val canSave = title.isNotBlank() && timeError == null
 
     /* 校验并提交,必填项为空时不写入 */
     fun submit() {
@@ -113,12 +119,25 @@ fun EventEditDialog(
         if (draftDirty) confirmingDiscard = true else onDismiss()
     }
 
-    AppDialog(
+    AppSheet(
         title = if (initial == null) "新增日程" else "编辑日程",
         onDismissRequest = { requestDismiss() },
-        confirmLabel = "保存",
-        onConfirm = { submit() },
-        confirmEnabled = title.isNotBlank() && timeError == null,
+        actions = {
+            AppButton(
+                label = "取消",
+                onClick = { requestDismiss() },
+                modifier = Modifier.weight(1f),
+                tone = AppButtonTone.Secondary,
+                fillWidth = true,
+            )
+            AppButton(
+                label = "保存",
+                onClick = { submit() },
+                modifier = Modifier.weight(1f),
+                enabled = canSave,
+                fillWidth = true,
+            )
+        },
     ) {
         TextInput(
             value = title,
@@ -175,7 +194,7 @@ fun EventEditDialog(
             AppDivider()
             FieldRow(
                 label = "关联课程",
-                value = courseName ?: VALUE_NO_COURSE,
+                value = courseSummaryOf(selectedCourse),
                 onClick = { choosingCourse = true },
             )
         }
@@ -192,6 +211,7 @@ fun EventEditDialog(
                 confirmLabel = "确认删除",
                 onConfirm = onDelete,
                 modifier = Modifier.padding(top = Spacing.xs),
+                icon = AppIcons.Delete,
             )
         }
     }
@@ -222,14 +242,13 @@ fun EventEditDialog(
     }
 
     if (choosingCourse) {
-        AppDialog(
-            title = "关联课程",
+        AppSheet(
+            title = "选择关联课程",
             onDismissRequest = { choosingCourse = false },
-            dismissLabel = "关闭",
         ) {
             ChoiceRow(
                 label = VALUE_NO_COURSE,
-                selected = courseName == null,
+                selected = selectedCourse == null,
                 onClick = {
                     courseId = null
                     choosingCourse = false
@@ -237,7 +256,7 @@ fun EventEditDialog(
             )
             courses.forEach { course ->
                 ChoiceRow(
-                    label = course.name,
+                    label = courseSummaryOf(course),
                     selected = course.id == courseId,
                     onClick = {
                         courseId = course.id
@@ -275,6 +294,13 @@ fun EventEditDialog(
             )
         }
     }
+}
+
+/* 关联课程摘要,名称与教师同行 */
+private fun courseSummaryOf(course: Course?): String {
+    if (course == null) return VALUE_NO_COURSE
+    val teacher = course.teacher.trim()
+    return if (teacher.isEmpty()) course.name else course.name + " · " + teacher
 }
 
 /* 表单行,标签在左取值在右,整行可点,命中区 48dp */

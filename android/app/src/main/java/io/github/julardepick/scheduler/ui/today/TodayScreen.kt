@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -43,8 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +59,7 @@ import io.github.julardepick.scheduler.domain.WeekMath
 import io.github.julardepick.scheduler.ui.agenda.EventEditDialog
 import io.github.julardepick.scheduler.ui.components.AppButton
 import io.github.julardepick.scheduler.ui.components.AppButtonTone
+import io.github.julardepick.scheduler.ui.components.AppCheckToggle
 import io.github.julardepick.scheduler.ui.components.AppDivider
 import io.github.julardepick.scheduler.ui.components.AppPanel
 import io.github.julardepick.scheduler.ui.components.EmptyHint
@@ -79,7 +76,6 @@ import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Shadows
 import io.github.julardepick.scheduler.ui.theme.Spacing
-import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 import io.github.julardepick.scheduler.ui.timetable.AdjustmentSheet
 import io.github.julardepick.scheduler.ui.timetable.CourseDetailSheet
 import io.github.julardepick.scheduler.ui.timetable.TimetableBlock
@@ -661,7 +657,7 @@ private fun TimelineRow(
         }
         if (onToggleDone != null && done != null) {
             Spacer(modifier = Modifier.width(Spacing.xs))
-            DoneToggle(done = done, onToggle = onToggleDone)
+            AppCheckToggle(checked = done, onCheckedChange = onToggleDone)
         } else {
             Icon(
                 imageVector = AppIcons.ChevronRight,
@@ -669,49 +665,6 @@ private fun TimelineRow(
                 tint = secondaryColor,
                 modifier = Modifier.padding(horizontal = Spacing.xs).size(CHEVRON_SIZE),
             )
-        }
-    }
-}
-
-/* 日程完成切换,命中区 48dp,圆环或实心对勾双通道 */
-@Composable
-private fun DoneToggle(done: Boolean, onToggle: (Boolean) -> Unit) {
-    val colors = LocalSemanticColors.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressedColor = rememberPressedColor(interaction)
-    Box(
-        modifier = Modifier
-            .size(Control.touchTarget)
-            .toggleable(
-                value = done,
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Checkbox,
-                onValueChange = onToggle,
-            )
-            .semantics { stateDescription = if (done) STATE_DONE else STATE_UNDONE },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(MARK_SIZE)
-                .background(if (done) colors.accentToday else Color.Transparent, CircleShape)
-                .background(pressedColor, CircleShape)
-                .border(
-                    StrokeWidth.focus,
-                    if (done) colors.accentToday else colors.outline,
-                    CircleShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (done) {
-                Icon(
-                    imageVector = AppIcons.Check,
-                    contentDescription = null,
-                    tint = colors.onAccent,
-                    modifier = Modifier.size(CHECK_SIZE),
-                )
-            }
         }
     }
 }
@@ -823,8 +776,6 @@ private const val DETAIL_SEPARATOR = " · "
 private const val HERO_SECONDARY_ALPHA = 0.90f
 private const val HERO_TRACK_ALPHA = 0.24f
 private const val SECONDARY_ALPHA = 0.82f
-private const val STATE_DONE = "已完成"
-private const val STATE_UNDONE = "未完成"
 private const val WEEK_NO_TIMETABLE = "暂无课表"
 private const val WEEK_NOT_STARTED = "学期未开始"
 private const val WEEK_ENDED = "学期已结束"
@@ -832,8 +783,6 @@ private val TIME_COLUMN_WIDTH = 52.dp
 private val ACCENT_WIDTH = 4.dp
 private val ACCENT_HEIGHT = 40.dp
 private val PROGRESS_HEIGHT = 6.dp
-private val MARK_SIZE = 24.dp
-private val CHECK_SIZE = 16.dp
 private val CHEVRON_SIZE = 24.dp
 private val TIMELINE_ROW_MIN_HEIGHT = 68.dp
 private val EMPTY_STATE_HEIGHT = 280.dp
