@@ -229,6 +229,7 @@ private fun CourseEditor(
             isNew = draftIsNew,
             sections = timetable.sections,
             totalWeeks = timetable.totalWeeks,
+            startEpochDay = timetable.startEpochDay,
             onDismiss = { sessionDraft = null },
             onConfirm = { edited ->
                 val index = sessions.indexOfFirst { it.id == edited.id }
@@ -240,6 +241,9 @@ private fun CourseEditor(
                 sessionDraft = null
             },
             onDelete = deleteDraft,
+            onDuplicate = { copied ->
+                sessionDraft = copied.copy(id = repository.newId(SESSION_ID_PREFIX))
+            },
         )
     } else {
         Column(
