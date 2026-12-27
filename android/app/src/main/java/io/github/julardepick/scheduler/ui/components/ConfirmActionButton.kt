@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +32,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.julardepick.scheduler.ui.icons.AppIcons
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
@@ -61,7 +60,7 @@ fun ConfirmActionButton(
     val pressed by interaction.collectIsPressedAsState()
     val tint = if (armed) colors.onDanger else colors.danger
     /* 图标槽只由是否给出图标决定,待确认态不改变槽位,避免行内重排 */
-    val shownIcon = if (armed && icon != null) Icons.Default.Check else icon
+    val shownIcon = if (armed && icon != null) AppIcons.Check else icon
     val description = if (armed) confirmLabel else label
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()

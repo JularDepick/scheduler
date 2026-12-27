@@ -2,6 +2,7 @@ package io.github.julardepick.scheduler.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,28 +26,28 @@ object Spacing {
 }
 
 /*
- * 圆角四档: 控件 12dp、卡片 20dp、浮层 28dp、面板标题区 26dp。
- * 层次由面差、浅描边与轻阴影共同表达。
+ * 圆角四档: 控件 10dp、面板 16dp、浮层 24dp、主视觉卡 24dp。
+ * 层次由面差与浅描边表达,阴影只留给浮动导航、弹层、对话框与主视觉卡。
  */
 object Radii {
     /* 按钮、胶囊、分段选择与课程块 */
-    val control = 12.dp
+    val control = 10.dp
     /* 面板、卡片与文本输入框 */
-    val panel = 20.dp
+    val panel = 16.dp
     /* 对话框与底部弹层 */
-    val overlay = 28.dp
+    val overlay = 24.dp
     /* 页面主视觉卡片 */
-    val hero = 26.dp
+    val hero = 24.dp
     /* 完整胶囊 */
     val pill = 100.dp
-
 }
 
-/* 阴影档位,只作用于卡片、浮层与底部导航 */
+/* 阴影档位,常规面板不使用阴影;主视觉卡与浮动层按档取用 */
 object Shadows {
-    val card = 1.dp
+    val card = 0.dp
+    val hero = 8.dp
     val floating = 6.dp
-    val dialog = 18.dp
+    val dialog = 14.dp
 }
 
 /* 描边宽度,1dp 表达层次,1.5dp 表达焦点,2dp 表达当前态 */
@@ -54,6 +55,8 @@ object StrokeWidth {
     val hairline = 1.dp
     val focus = 1.5.dp
     val accentBar = 2.dp
+    /* 自绘图标线宽 */
+    val icon = 1.5.dp
 }
 
 /*
@@ -186,7 +189,7 @@ data class TimetableMetrics(
         private val COMPACT_DAY_COLUMN = 44.dp
         private val STANDARD_DAY_COLUMN = 56.dp
         private val RELAXED_DAY_COLUMN = 64.dp
-        /* 节次列基准,12sp 的 HH:mm 在 36dp 内可容纳 */
+        /* 节次列基准,两行容纳节号与起止时间 */
         private val SECTION_COLUMN = 36.dp
         /* 块间隙表达网格缝 */
         private val BLOCK_GAP = 2.dp
@@ -202,13 +205,11 @@ data class TimetableMetrics(
         private val BLOCK_HEIGHT_SLACK = 2.dp
         /* 数字字宽相对字号的估算,等宽数字取 0.55 */
         private const val DIGIT_WIDTH_RATIO = 0.55f
-        /* HH:mm 与 MM-DD 均为五个字符 */
-        private const val TIME_CHARS = 5
+        /* HH:mm-HH:mm 共十一个字符 */
+        private const val TIME_RANGE_CHARS = 11
         private const val DATE_CHARS = 5
         /* 星期标签两个汉字 */
         private const val WEEKDAY_CHARS = 2
-        /* 宽松档在标准档行高上加一档 */
-        private val RELAXED_LINE_STEP = 2.sp
         /* 系统字号低于 1 倍时按 1 倍计算,只放大不缩小 */
         private const val MIN_FONT_SCALE = 1f
 
@@ -216,7 +217,7 @@ data class TimetableMetrics(
          * 派生规则:
          * 单节行高 = max(档位基准, 内边距 x2 + 名称行高 x2 + 次信息行高 + 余量)
          * 表头高 = max(档位基准, 表头上下内边距 x2 + 名称行高 + 次信息行高)
-         * 节次列宽 = max(36dp, 五个数字宽 + 列内边距)
+         * 节次列宽 = max(36dp, 起止时间文本宽 + 列内边距)
          * 单日列宽 = max(档位基准, 日期宽 + 列内边距, 星期宽 + 列内边距)
          * 行高与列宽随 fontScale 线性增长,可容纳行数不足时由 blockNameLines 与
          * blockDetailLines 兜底,页面按这两个值降级而不是裁切文字。
@@ -254,7 +255,7 @@ data class TimetableMetrics(
                 GridDensity.RELAXED -> 48.dp
             }
             val headerHeight = (HEADER_PADDING_V * 2 + nameLine + detailLine).coerceAtLeast(baseHeader)
-            val sectionColumnWidth = digitWidth(typography.caption, TIME_CHARS, scale)
+            val sectionColumnWidth = digitWidth(typography.caption, TIME_RANGE_CHARS, scale)
                 .coerceAtLeast(SECTION_COLUMN)
             val baseDay = when (density) {
                 GridDensity.COMPACT -> COMPACT_DAY_COLUMN
@@ -285,15 +286,21 @@ data class TimetableMetrics(
             )
         }
 
-        /* 课程名按密度取档,宽松档在标准档基础上加行高 */
-        private fun blockNameStyle(density: GridDensity, typography: AppTypography): TextStyle =
-            when (density) {
-                GridDensity.COMPACT -> typography.label
-                GridDensity.STANDARD -> typography.body
-                GridDensity.RELAXED -> typography.body.copy(
-                    lineHeight = (typography.body.lineHeight.value + RELAXED_LINE_STEP.value).sp,
-                )
+        /* 课程名统一 13 至 14sp 半粗,宽松档只增加行高 */
+        private fun blockNameStyle(density: GridDensity, typography: AppTypography): TextStyle {
+            val compact = typography.label.copy(fontWeight = FontWeight.SemiBold)
+            val base = typography.body.copy(
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.sp,
+            )
+            return when (density) {
+                GridDensity.COMPACT -> compact
+                GridDensity.STANDARD -> base
+                GridDensity.RELAXED -> base.copy(lineHeight = 21.sp)
             }
+        }
 
         /* 行高由 sp 换算为 dp,随系统字号线性增长 */
         private fun lineHeightDp(style: TextStyle, scale: Float): Dp =

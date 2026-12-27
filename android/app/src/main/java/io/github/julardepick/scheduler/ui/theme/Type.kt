@@ -8,16 +8,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /*
- * 字号阶梯: 32 / 26 / 20 / 16 / 13 / 12,行高与中文阅读节奏配套。
+ * 字号阶梯: 30 / 24 / 19 / 16 / 13 / 12,系统字体配字重与字距。
  * 正文 16sp 保证列表与表单的阅读舒适度,最小字号保持 12sp。
  */
 @Immutable
 data class AppTypography(
-    /* 页面主数字与日期大字,32sp,行高 40sp */
+    /* 页面主数字与日期大字,30sp,行高 36sp */
     val display: TextStyle,
-    /* 页面标题,26sp,行高 32sp */
+    /* 页面标题,24sp,行高 30sp */
     val title: TextStyle,
-    /* 分区标题、顶部栏与对话框标题,20sp,行高 26sp */
+    /* 分区标题、顶部栏与对话框标题,19sp,行高 25sp */
     val heading: TextStyle,
     /* 正文、列表主信息与表单内容,16sp,行高 24sp */
     val body: TextStyle,
@@ -29,6 +29,10 @@ data class AppTypography(
     /* 时间与数字列,等宽数字保证纵向对齐 */
     val numeric: TextStyle
         get() = caption.copy(fontFeatureSettings = TABULAR_FIGURES)
+
+    /* 主数字与统计值,等宽数字保持列对齐 */
+    val numericDisplay: TextStyle
+        get() = display.copy(fontFeatureSettings = TABULAR_FIGURES)
 }
 
 /* 等宽数字特性,只影响数字字形 */
@@ -38,22 +42,23 @@ val DefaultAppTypography: AppTypography = AppTypography(
     display = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 40.sp,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
         letterSpacing = (-0.4).sp,
     ),
     title = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
         letterSpacing = (-0.2).sp,
     ),
     heading = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
+        fontSize = 19.sp,
+        lineHeight = 25.sp,
+        letterSpacing = (-0.1).sp,
     ),
     body = TextStyle(
         fontFamily = FontFamily.Default,
@@ -66,6 +71,7 @@ val DefaultAppTypography: AppTypography = AppTypography(
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
         lineHeight = 18.sp,
+        letterSpacing = 0.1.sp,
     ),
     caption = TextStyle(
         fontFamily = FontFamily.Default,

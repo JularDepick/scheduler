@@ -100,7 +100,7 @@ fun AppButton(
         ) {
             Text(
                 text = label,
-                style = typography.label.copy(fontSize = BUTTON_TEXT_SIZE, fontWeight = FontWeight.SemiBold),
+                style = typography.label.copy(fontWeight = FontWeight.SemiBold),
                 color = content,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -147,7 +147,7 @@ fun AppTextButton(
     ) {
         Text(
             text = label,
-            style = typography.label.copy(fontSize = TEXT_BUTTON_SIZE, fontWeight = FontWeight.SemiBold),
+            style = typography.label.copy(fontWeight = FontWeight.SemiBold),
             color = tint,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -208,7 +208,3 @@ private const val PRESSED_CONTENT_MIX = 0.12f
 
 /* 禁用态不透明度 */
 private const val DISABLED_ALPHA = 0.38f
-
-/* 按钮与文字按钮字号 */
-private val BUTTON_TEXT_SIZE = 14.sp
-private val TEXT_BUTTON_SIZE = 14.sp

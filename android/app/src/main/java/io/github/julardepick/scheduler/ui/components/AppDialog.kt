@@ -37,8 +37,8 @@ import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 
 /*
- * 自绘对话框容器。圆角取浮层档 28dp,白色卡片面配轻阴影;
- * 标题 20sp,内容区可滚动,动作区等宽排列,输入法弹出时整体上移。
+ * 自绘对话框容器。圆角取浮层档,面板色配浮层阴影;
+ * 标题取 heading,内容区可滚动,动作区等宽排列,输入法弹出时整体上移。
  */
 @Composable
 fun AppDialog(

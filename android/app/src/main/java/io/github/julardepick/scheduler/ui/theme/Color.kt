@@ -5,47 +5,47 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 
-/* 页面底与分组面,亮色偏冷白,深色不用纯黑;卡片与页面底保留一层浅差 */
-internal val SurfaceLight = Color(0xFFF6F7FB)
-internal val SurfaceDark = Color(0xFF0F1118)
-internal val GroupLight = Color(0xFFEEF1F8)
-internal val GroupDark = Color(0xFF1A1E2B)
+/* 暖白纸面与暖炭深色底,层级靠面差和浅描边表达 */
+internal val SurfaceLight = Color(0xFFFAF7F2)
+internal val SurfaceDark = Color(0xFF141210)
+internal val GroupLight = Color(0xFFF3EEE5)
+internal val GroupDark = Color(0xFF211C17)
 
 /* 容器层级,由亮到暗或由暗到亮各五档,供卡片与分组按层级取面 */
 internal val SurfaceContainerLowestLight = Color(0xFFFFFFFF)
-internal val SurfaceContainerLowLight = Color(0xFFFCFCFF)
-internal val SurfaceContainerLight = Color(0xFFF1F3FA)
-internal val SurfaceContainerHighLight = Color(0xFFE9ECF6)
-internal val SurfaceContainerHighestLight = Color(0xFFE2E6F2)
-internal val SurfaceContainerLowestDark = Color(0xFF0B0D13)
-internal val SurfaceContainerLowDark = Color(0xFF151823)
-internal val SurfaceContainerDark = Color(0xFF1A1E2B)
-internal val SurfaceContainerHighDark = Color(0xFF202536)
-internal val SurfaceContainerHighestDark = Color(0xFF272C40)
+internal val SurfaceContainerLowLight = Color(0xFFFFFDF9)
+internal val SurfaceContainerLight = Color(0xFFF7F2EA)
+internal val SurfaceContainerHighLight = Color(0xFFF0E9DE)
+internal val SurfaceContainerHighestLight = Color(0xFFE9E1D4)
+internal val SurfaceContainerLowestDark = Color(0xFF0F0D0B)
+internal val SurfaceContainerLowDark = Color(0xFF1A1612)
+internal val SurfaceContainerDark = Color(0xFF211C17)
+internal val SurfaceContainerHighDark = Color(0xFF2A241D)
+internal val SurfaceContainerHighestDark = Color(0xFF332B22)
 
-/* 主文字与次级文字,次级文字仍守住正文可读下限 */
-internal val OnSurfaceLight = Color(0xFF12141A)
-internal val OnSurfaceDark = Color(0xFFE9EBF2)
-internal val OnSurfaceVariantLight = Color(0xFF5C6478)
-internal val OnSurfaceVariantDark = Color(0xFFA7AEC2)
+/* 主文字取墨蓝,次级文字保留暖灰与足够正文对比度 */
+internal val OnSurfaceLight = Color(0xFF1B2433)
+internal val OnSurfaceDark = Color(0xFFF3EDE4)
+internal val OnSurfaceVariantLight = Color(0xFF5D6573)
+internal val OnSurfaceVariantDark = Color(0xFFB9B0A4)
 
 /* 描边分两档: outline 用于强边界,outlineVariant 用于极浅分隔 */
-internal val OutlineLight = Color(0xFF8A91A5)
-internal val OutlineDark = Color(0xFF5B6378)
-internal val OutlineVariantLight = Color(0xFFDDE2EF)
-internal val OutlineVariantDark = Color(0xFF2C3245)
+internal val OutlineLight = Color(0xFF928C82)
+internal val OutlineDark = Color(0xFF5F584F)
+internal val OutlineVariantLight = Color(0xFFE4DDD2)
+internal val OutlineVariantDark = Color(0xFF3A332B)
 
-/* 主色种子,深浅各一套;强调色只由主色派生,不反向影响课程色 */
-internal val PrimaryLight = Color(0xFF4F5BD5)
-internal val PrimaryDark = Color(0xFFB4BEFF)
-internal val SecondaryLight = Color(0xFF55638F)
-internal val SecondaryDark = Color(0xFFBEC8E8)
-internal val TertiaryLight = Color(0xFF9C4A7C)
-internal val TertiaryDark = Color(0xFFF2A7C8)
+/* 品牌主色为暖橙,深浅各一套;强调色只由主色派生,不反向影响课程色 */
+internal val PrimaryLight = Color(0xFFB54A12)
+internal val PrimaryDark = Color(0xFFFFB27A)
+internal val SecondaryLight = Color(0xFF6B5B4E)
+internal val SecondaryDark = Color(0xFFD8C7B8)
+internal val TertiaryLight = Color(0xFF2F6B63)
+internal val TertiaryDark = Color(0xFF8FD0C6)
 
-/* 冲突与危险为独立色,不取主色;浅色冲突色对分组面保持 4.5:1 以上 */
-internal val ConflictLight = Color(0xFF8F5300)
-internal val ConflictDark = Color(0xFFFFB74D)
+/* 冲突与危险为独立色,不取主色;浅色冲突色对纸面保持 4.5:1 以上 */
+internal val ConflictLight = Color(0xFF8A5208)
+internal val ConflictDark = Color(0xFFFFC17A)
 internal val DangerLight = Color(0xFFB3261E)
 internal val DangerDark = Color(0xFFF2B8B5)
 
@@ -53,7 +53,7 @@ internal val DangerDark = Color(0xFFF2B8B5)
 private const val CURRENT_ACCENT_SHIFT = 0.32f
 
 /* 今天列的浅层底色透明度 */
-private const val TODAY_TINT_ALPHA = 0.10f
+private const val TODAY_TINT_ALPHA = 0.12f
 
 /* 危险色的浅层底色透明度 */
 private const val DANGER_TINT_ALPHA = 0.12f
@@ -67,6 +67,9 @@ private const val SCRIM_ALPHA_DARK = 0.52f
 
 /* 开关关闭态轨道向次级文字混合的比例 */
 private const val TRACK_OFF_MIX = 0.42f
+
+/* 输入框默认描边在弱描边与强描边之间的混合比例 */
+private const val FIELD_LINE_MIX = 0.6f
 
 /* 非本周虚线描边相对 outline 向次级文字混合的比例,保证淡化后仍可辨 */
 private const val OUT_OF_WEEK_DASH_MIX = 0.35f
@@ -157,7 +160,7 @@ data class SemanticColors(
             outOfWeekOutline = lerp(scheme.outline, scheme.onSurfaceVariant, OUT_OF_WEEK_DASH_MIX),
             pressed = scheme.primary.copy(alpha = PRESSED_ALPHA),
             scrim = Color.Black.copy(alpha = if (darkTheme) SCRIM_ALPHA_DARK else SCRIM_ALPHA_LIGHT),
-            fieldLine = scheme.outlineVariant,
+            fieldLine = lerp(scheme.outlineVariant, scheme.outline, FIELD_LINE_MIX),
             fieldLineFocused = scheme.primary,
             trackOff = lerp(scheme.surface, scheme.onSurfaceVariant, TRACK_OFF_MIX),
             thumbOn = scheme.onPrimary,

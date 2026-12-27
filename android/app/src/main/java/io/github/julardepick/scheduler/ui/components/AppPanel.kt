@@ -24,8 +24,8 @@ import io.github.julardepick.scheduler.ui.theme.Spacing
 import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 
 /*
- * 面板容器。圆角 20dp,面比页面底高一档,1dp 浅描边加轻阴影;
- * 阴影只用于把卡片从页面底上托起,不叠加过重的高程。
+ * 面板容器。圆角取面板档,面比页面底高一档,1dp 浅描边;
+ * 默认无阴影,需要抬起的浮层由调用方传入 elevation。
  */
 @Composable
 fun AppPanel(

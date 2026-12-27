@@ -38,8 +38,8 @@ import io.github.julardepick.scheduler.ui.theme.StrokeWidth
 import kotlinx.coroutines.flow.drop
 
 /*
- * 自绘文本输入。浅底圆角填充,高 52dp,标签常驻字段上方;
- * 聚焦时描边换强调色,错误态描边与内联文案同时转危险色并带无障碍错误语义。
+ * 自绘文本输入。面板底加描边,高 52dp,标签常驻字段上方;
+ * 聚焦时描边加粗并换强调色,错误态描边与内联文案同时转危险色并带无障碍错误语义。
  */
 @Composable
 fun TextInput(
@@ -115,7 +115,7 @@ fun TextInput(
                 .fillMaxWidth()
                 .heightIn(min = Control.fieldHeight)
                 .background(
-                    if (enabled) colors.surfaceVariant else colors.surfaceVariant.copy(alpha = DISABLED_ALPHA),
+                    if (enabled) colors.panel else colors.surfaceVariant.copy(alpha = DISABLED_ALPHA),
                     shape,
                 )
                 .border(lineWidth, lineColor, shape)

@@ -22,11 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -142,7 +137,7 @@ fun AgendaScreen(
             subtitle = statusTextOf(today, timetable) + " · 未完成 " + undoneCount,
             actions = {
                 AppIconButton(
-                    icon = Icons.Default.Add,
+                    icon = io.github.julardepick.scheduler.ui.icons.AppIcons.Add,
                     contentDescription = "添加日程",
                     onClick = { openEditor(null) },
                     tint = colors.accentToday,
@@ -172,7 +167,7 @@ fun AgendaScreen(
                         todoOnly -> "没有未完成的日程"
                         else -> "没有日程"
                     },
-                    icon = Icons.AutoMirrored.Filled.List,
+                    icon = io.github.julardepick.scheduler.ui.icons.AppIcons.List,
                     actionLabel = if (todoOnly && hasAny) "查看全部" else "添加日程",
                     onAction = {
                         if (todoOnly && hasAny) {
@@ -382,7 +377,7 @@ private fun EventRow(
             )
         }
         AppIconButton(
-            icon = Icons.Default.MoreVert,
+            icon = io.github.julardepick.scheduler.ui.icons.AppIcons.MoreVert,
             contentDescription = "更多操作",
             onClick = onMore,
         )
@@ -418,7 +413,7 @@ private fun DoneMark(done: Boolean, onToggle: (Boolean) -> Unit) {
         ) {
             if (done) {
                 Icon(
-                    imageVector = Icons.Default.Check,
+                    imageVector = io.github.julardepick.scheduler.ui.icons.AppIcons.Check,
                     contentDescription = null,
                     tint = colors.onAccent,
                     modifier = Modifier.size(CHECK_SIZE),

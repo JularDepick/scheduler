@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -14,14 +12,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import io.github.julardepick.scheduler.ui.icons.AppIcons
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
 import io.github.julardepick.scheduler.ui.theme.Spacing
 
 /*
- * 自绘顶部栏。整条高 56dp,标题 20sp;
- * 返回键带浅底,右侧动作为 48dp 命中区的按钮。
+ * 自绘顶部栏。整条高 56dp,标题取 heading;
+ * 返回键为 48dp 命中区的图标按钮,右侧动作为同规格按钮。
  */
 @Composable
 fun AppTopBar(
@@ -42,11 +41,10 @@ fun AppTopBar(
     ) {
         if (onBack != null) {
             AppIconButton(
-                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                icon = AppIcons.ArrowBack,
                 contentDescription = backLabel,
                 onClick = onBack,
                 tint = colors.onSurface,
-                tonal = true,
             )
         }
         Text(

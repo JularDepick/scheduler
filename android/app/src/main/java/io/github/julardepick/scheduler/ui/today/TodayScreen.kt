@@ -25,9 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -134,7 +131,7 @@ fun TodayScreen(
             subtitle = TimeFormat.monthDayLabel(today) + " " + TimeFormat.weekDay(today) + " · " + weekStatus,
             actions = {
                 AppIconButton(
-                    icon = Icons.Default.Add,
+                    icon = io.github.julardepick.scheduler.ui.icons.AppIcons.Add,
                     contentDescription = "添加课程",
                     onClick = onAddCourse,
                     tint = colors.accentToday,
@@ -630,7 +627,7 @@ private fun DoneToggle(done: Boolean, onToggle: (Boolean) -> Unit) {
         ) {
             if (done) {
                 Icon(
-                    imageVector = Icons.Default.Check,
+                    imageVector = io.github.julardepick.scheduler.ui.icons.AppIcons.Check,
                     contentDescription = null,
                     tint = colors.onAccent,
                     modifier = Modifier.size(CHECK_SIZE),

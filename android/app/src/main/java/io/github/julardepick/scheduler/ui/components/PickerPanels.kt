@@ -24,9 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +52,7 @@ import io.github.julardepick.scheduler.ui.components.AppButton
 import io.github.julardepick.scheduler.ui.components.AppButtonTone
 import io.github.julardepick.scheduler.ui.components.AppIconButton
 import io.github.julardepick.scheduler.ui.components.SelectableCell
+import io.github.julardepick.scheduler.ui.icons.AppIcons
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
@@ -176,7 +174,7 @@ fun DatePickerPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AppIconButton(
-                icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                icon = AppIcons.ChevronLeft,
                 contentDescription = "上一周",
                 onClick = { weekStartEpochDay -= WEEK_DAYS },
             )
@@ -188,7 +186,7 @@ fun DatePickerPanel(
                 modifier = Modifier.weight(1f),
             )
             AppIconButton(
-                icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                icon = AppIcons.ChevronRight,
                 contentDescription = "下一周",
                 onClick = { weekStartEpochDay += WEEK_DAYS },
             )
