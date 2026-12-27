@@ -39,56 +39,47 @@ object ReminderPlanner {
         val termEnd = termStart.plusDays(timetable.totalWeeks.toLong() * DAYS_PER_WEEK - 1)
         val nowDate = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         if (nowDate.isAfter(termEnd)) return null
-        val courses = data.courses
-            .filter { it.timetableId == timetable.id }
-            .associateBy { it.id }
-        if (courses.isEmpty()) return null
-        val sessionsById = data.sessions.associateBy { it.id }
+        val hasCourses = data.courses.any { it.timetableId == timetable.id }
+        if (!hasCourses) return null
         val lead = settings.reminderLeadMinutes.coerceAtLeast(0)
         var date = if (nowDate.isBefore(termStart)) termStart else nowDate
         var best: ClassReminder? = null
         while (!date.isAfter(termEnd)) {
-            val week = WeekMath.weekOf(timetable, date)
-            if (week in 1..timetable.totalWeeks) {
-                val daySessions = data.sessions.filter {
-                    it.courseId in courses && it.weekday == date.dayOfWeek.value && it.weeks.contains(week)
-                }
-                ScheduleClock.spansOfDay(timetable, daySessions, date.toEpochDay()).forEach { span ->
-                    val triggerAt = date.atStartOfDay(zone)
-                        .plusMinutes((span.startMinute - lead).toLong())
+            val schedule = DayScheduleQuery.of(data, timetable.id, date)
+            schedule.classes.forEach { dayClass ->
+                val span = dayClass.span
+                val triggerAt = date.atStartOfDay(zone)
+                    .plusMinutes((span.startMinute - lead).toLong())
+                    .toInstant()
+                    .toEpochMilli()
+                if (triggerAt <= nowMillis) return@forEach
+                val candidate = ClassReminder(
+                    triggerAtMillis = triggerAt,
+                    startAtMillis = date.atStartOfDay(zone)
+                        .plusMinutes(span.startMinute.toLong())
                         .toInstant()
-                        .toEpochMilli()
-                    if (triggerAt <= nowMillis) return@forEach
-                    val session = sessionsById[span.sessionId] ?: return@forEach
-                    val course = courses[span.courseId] ?: return@forEach
-                    val candidate = ClassReminder(
-                        triggerAtMillis = triggerAt,
-                        startAtMillis = date.atStartOfDay(zone)
-                            .plusMinutes(span.startMinute.toLong())
-                            .toInstant()
-                            .toEpochMilli(),
-                        endAtMillis = date.atStartOfDay(zone)
-                            .plusMinutes(span.endMinute.toLong())
-                            .toInstant()
-                            .toEpochMilli(),
-                        sessionId = span.sessionId,
-                        courseId = span.courseId,
-                        courseName = course.name,
-                        location = session.location,
-                        weekday = span.weekday,
-                        startSection = session.startSection,
-                        endSection = session.endSection,
-                        startMinute = span.startMinute,
-                        endMinute = span.endMinute,
-                        leadMinutes = lead,
-                    )
-                    val current = best
-                    if (current == null || candidate.triggerAtMillis < current.triggerAtMillis ||
-                        (candidate.triggerAtMillis == current.triggerAtMillis &&
-                            candidate.sessionId < current.sessionId)
-                    ) {
-                        best = candidate
-                    }
+                        .toEpochMilli(),
+                    endAtMillis = date.atStartOfDay(zone)
+                        .plusMinutes(span.endMinute.toLong())
+                        .toInstant()
+                        .toEpochMilli(),
+                    sessionId = span.sessionId,
+                    courseId = span.courseId,
+                    courseName = dayClass.course.name,
+                    location = dayClass.session.location,
+                    weekday = date.dayOfWeek.value,
+                    startSection = if (span.startSection > 0) span.startSection else dayClass.session.startSection,
+                    endSection = if (span.endSection > 0) span.endSection else dayClass.session.endSection,
+                    startMinute = span.startMinute,
+                    endMinute = span.endMinute,
+                    leadMinutes = lead,
+                )
+                val current = best
+                if (current == null || candidate.triggerAtMillis < current.triggerAtMillis ||
+                    (candidate.triggerAtMillis == current.triggerAtMillis &&
+                        candidate.sessionId < current.sessionId)
+                ) {
+                    best = candidate
                 }
             }
             date = date.plusDays(1)

@@ -145,6 +145,9 @@ object PortableCodec {
         putNested("timetables", JsonArray(content.timetables.map { timetableJson(it) }))
         putNested("events", JsonArray(content.events.map { eventJson(it) }))
         putNested("settings", settingsJson(content.settings))
+        if (content.adjustments.isNotEmpty()) {
+            putNested("adjustments", JsonArray(content.adjustments.map { adjustmentJson(it) }))
+        }
     }
 
     private fun timetableJson(timetable: PortableTimetable): JsonObject = buildJsonObject {
@@ -209,6 +212,19 @@ object PortableCodec {
         event.courseId?.let { if (it.isNotEmpty()) put("courseId", JsonPrimitive(it)) }
         putText("note", event.note)
         putFlag("done", event.done)
+    }
+
+    private fun adjustmentJson(item: PortableAdjustment): JsonObject = buildJsonObject {
+        putText("id", item.id, explicit = true)
+        putText("sessionId", item.sessionId, explicit = true)
+        putText("originalDate", item.originalDate)
+        putText("kind", item.kind, explicit = true)
+        item.targetDate?.let { putText("targetDate", it) }
+        item.targetStartSection?.let { putNumber("targetStartSection", it) }
+        item.targetEndSection?.let { putNumber("targetEndSection", it) }
+        item.targetStart?.let { putText("targetStart", it) }
+        item.targetEnd?.let { putText("targetEnd", it) }
+        putText("note", item.note)
     }
 
     private fun settingsJson(settings: PortableSettings): JsonObject = buildJsonObject {
@@ -293,13 +309,57 @@ object PortableCodec {
             .mapIndexedNotNull { index, item -> readTimetable(item, path + ".timetables[" + index + "]", diagnostics) }
         val events = readArray(obj, "events", path + ".events", false, diagnostics)
             .mapIndexedNotNull { index, item -> readEvent(item, path + ".events[" + index + "]", diagnostics) }
+        val adjustments = readArray(obj, "adjustments", path + ".adjustments", false, diagnostics)
+            .mapIndexedNotNull { index, item ->
+                readAdjustment(item, path + ".adjustments[" + index + "]", diagnostics)
+            }
         return PortableContent(
             schemaVersion = schemaVersion,
             activeTimetableId = readString(obj, "activeTimetableId", path + ".activeTimetableId", false, "", diagnostics),
             timetables = tables,
             events = events,
             settings = readSettings(obj["settings"], path + ".settings", diagnostics),
+            adjustments = adjustments,
         )
+    }
+
+    private fun readAdjustment(
+        element: JsonElement,
+        path: String,
+        diagnostics: MutableList<Diagnostic>,
+    ): PortableAdjustment? {
+        val obj = element as? JsonObject
+        if (obj == null) {
+            diagnostics += failure(DiagnosticCodes.PORTABLE_ENVELOPE, "日期覆盖项不是对象", path)
+            return null
+        }
+        return PortableAdjustment(
+            id = readString(obj, "id", path + ".id", true, "", diagnostics),
+            sessionId = readString(obj, "sessionId", path + ".sessionId", true, "", diagnostics),
+            originalDate = readString(obj, "originalDate", path + ".originalDate", true, "", diagnostics),
+            kind = readString(obj, "kind", path + ".kind", true, "", diagnostics),
+            targetDate = readOptionalString(obj, "targetDate", path + ".targetDate", diagnostics),
+            targetStartSection = readOptionalInt(obj, "targetStartSection", path + ".targetStartSection", diagnostics),
+            targetEndSection = readOptionalInt(obj, "targetEndSection", path + ".targetEndSection", diagnostics),
+            targetStart = readOptionalString(obj, "targetStart", path + ".targetStart", diagnostics),
+            targetEnd = readOptionalString(obj, "targetEnd", path + ".targetEnd", diagnostics),
+            note = readString(obj, "note", path + ".note", false, "", diagnostics),
+        )
+    }
+
+    private fun readOptionalInt(
+        obj: JsonObject,
+        key: String,
+        path: String,
+        diagnostics: MutableList<Diagnostic>,
+    ): Int? {
+        val element = obj[key]
+        if (element == null || element is JsonNull) return null
+        val value = if (element is JsonPrimitive && !element.isString) element.content.toIntOrNull() else null
+        if (value == null) {
+            diagnostics += failure(DiagnosticCodes.PORTABLE_ENVELOPE, "字段 " + key + " 不是整数", path)
+        }
+        return value
     }
 
     private fun readTimetable(

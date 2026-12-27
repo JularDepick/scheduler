@@ -13,6 +13,7 @@ import io.github.julardepick.scheduler.data.model.WeekSet
 object PortableValidator {
 
     private val PARITIES: List<String> = listOf("ALL", "ODD", "EVEN")
+    private val ADJUSTMENT_KINDS: List<String> = listOf("CANCEL", "RESCHEDULE")
 
     fun validateVersion(formatVersion: Int, schemaVersion: Int): List<Diagnostic> =
         validateFormatVersion(formatVersion) + validateSchemaVersion(schemaVersion)
@@ -89,8 +90,101 @@ object PortableValidator {
         content.events.forEachIndexed { eventIndex, event ->
             validateEvent(event, path + ".events[" + eventIndex + "]", courseIds, eventIds, diagnostics)
         }
+        val adjustmentIds = mutableSetOf<String>()
+        content.adjustments.forEachIndexed { index, adjustment ->
+            validateAdjustment(
+                adjustment = adjustment,
+                path = path + ".adjustments[" + index + "]",
+                sessionIds = sessionIds,
+                adjustmentIds = adjustmentIds,
+                diagnostics = diagnostics,
+            )
+        }
         validateSettings(content.settings, path + ".settings", diagnostics)
         return diagnostics
+    }
+
+    private fun validateAdjustment(
+        adjustment: PortableAdjustment,
+        path: String,
+        sessionIds: Set<String>,
+        adjustmentIds: MutableSet<String>,
+        diagnostics: MutableList<Diagnostic>,
+    ) {
+        checkId(adjustment.id, path + ".id", "日期级覆盖", adjustmentIds, diagnostics)
+        if (adjustment.sessionId.isEmpty()) {
+            diagnostics += failure(DiagnosticCodes.PORTABLE_ENVELOPE, "日期级覆盖缺少课次标识", path + ".sessionId")
+        } else if (adjustment.sessionId !in sessionIds) {
+            diagnostics += failure(
+                DiagnosticCodes.PORTABLE_REFERENCE,
+                "日期级覆盖引用的课次不存在: " + adjustment.sessionId,
+                path + ".sessionId",
+            )
+        }
+        if (adjustment.originalDate.isEmpty()) {
+            diagnostics += failure(DiagnosticCodes.PORTABLE_ENVELOPE, "原日期缺失", path + ".originalDate")
+        } else if (PortableMapper.parseDate(adjustment.originalDate) == null) {
+            diagnostics += failure(
+                DiagnosticCodes.PORTABLE_ENVELOPE,
+                "原日期格式不符: " + adjustment.originalDate,
+                path + ".originalDate",
+            )
+        }
+        if (adjustment.kind !in ADJUSTMENT_KINDS) {
+            diagnostics += failure(
+                DiagnosticCodes.PORTABLE_RANGE,
+                "日期级覆盖类型未知: " + adjustment.kind,
+                path + ".kind",
+            )
+            return
+        }
+        if (adjustment.kind == "RESCHEDULE") {
+            if (adjustment.targetDate.isNullOrEmpty()) {
+                diagnostics += failure(DiagnosticCodes.PORTABLE_ENVELOPE, "调课缺少目标日期", path + ".targetDate")
+            } else if (PortableMapper.parseDate(adjustment.targetDate) == null) {
+                diagnostics += failure(
+                    DiagnosticCodes.PORTABLE_ENVELOPE,
+                    "目标日期格式不符: " + adjustment.targetDate,
+                    path + ".targetDate",
+                )
+            }
+        } else if (!adjustment.targetDate.isNullOrEmpty()) {
+            diagnostics += failure(DiagnosticCodes.PORTABLE_RANGE, "停课记录不应携带目标日期", path + ".targetDate")
+        }
+        val startSection = adjustment.targetStartSection
+        val endSection = adjustment.targetEndSection
+        if (startSection != null && startSection < 1) {
+            diagnostics += failure(DiagnosticCodes.PORTABLE_RANGE, "目标起节次越界: " + startSection, path + ".targetStartSection")
+        }
+        if (endSection != null && endSection < 1) {
+            diagnostics += failure(DiagnosticCodes.PORTABLE_RANGE, "目标止节次越界: " + endSection, path + ".targetEndSection")
+        }
+        if (startSection != null && endSection != null && endSection < startSection) {
+            diagnostics += failure(DiagnosticCodes.PORTABLE_RANGE, "目标止节次小于起节次", path)
+        }
+        val start = adjustment.targetStart?.let { PortableMapper.parseClock(it) }
+        val end = adjustment.targetEnd?.let { PortableMapper.parseClock(it) }
+        if ((adjustment.targetStart == null) != (adjustment.targetEnd == null)) {
+            diagnostics += failure(DiagnosticCodes.PORTABLE_RANGE, "目标起止时刻须同时给出", path)
+        } else if (adjustment.targetStart != null && adjustment.targetEnd != null) {
+            if (start == null) {
+                diagnostics += failure(
+                    DiagnosticCodes.PORTABLE_ENVELOPE,
+                    "目标起始时刻格式不符: " + adjustment.targetStart,
+                    path + ".targetStart",
+                )
+            }
+            if (end == null) {
+                diagnostics += failure(
+                    DiagnosticCodes.PORTABLE_ENVELOPE,
+                    "目标结束时刻格式不符: " + adjustment.targetEnd,
+                    path + ".targetEnd",
+                )
+            }
+            if (start != null && end != null && (start >= end || end > MAX_MINUTE_OF_DAY)) {
+                diagnostics += failure(DiagnosticCodes.PORTABLE_RANGE, "目标时间区间非法", path)
+            }
+        }
     }
 
     private fun validateSections(table: PortableTimetable, path: String, diagnostics: MutableList<Diagnostic>) {

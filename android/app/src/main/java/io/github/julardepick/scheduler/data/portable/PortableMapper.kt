@@ -1,5 +1,6 @@
 package io.github.julardepick.scheduler.data.portable
 
+import io.github.julardepick.scheduler.data.model.AdjustmentKind
 import io.github.julardepick.scheduler.data.model.AppData
 import io.github.julardepick.scheduler.data.model.ClockRange
 import io.github.julardepick.scheduler.data.model.Course
@@ -8,6 +9,7 @@ import io.github.julardepick.scheduler.data.model.GridDensity
 import io.github.julardepick.scheduler.data.model.ScheduleEvent
 import io.github.julardepick.scheduler.data.model.SectionSlot
 import io.github.julardepick.scheduler.data.model.Session
+import io.github.julardepick.scheduler.data.model.SessionAdjustment
 import io.github.julardepick.scheduler.data.model.Timetable
 import io.github.julardepick.scheduler.data.model.UserSettings
 import io.github.julardepick.scheduler.data.model.WeekParity
@@ -43,6 +45,46 @@ object PortableMapper {
             },
             events = data.events.map(::toEventDto),
             settings = toSettingsDto(data.settings),
+            adjustments = data.adjustments.mapNotNull(::toAdjustmentDto),
+        )
+    }
+
+    /* 日期级覆盖转 DTO,缺少有效课次或日期的记录不写出 */
+    private fun toAdjustmentDto(adjustment: SessionAdjustment): PortableAdjustment? {
+        if (adjustment.sessionId.isEmpty()) return null
+        if (adjustment.kind == AdjustmentKind.RESCHEDULE && adjustment.targetEpochDay == null) return null
+        return PortableAdjustment(
+            id = adjustment.id,
+            sessionId = adjustment.sessionId,
+            originalDate = formatDate(adjustment.originalEpochDay),
+            kind = adjustment.kind.name,
+            targetDate = adjustment.targetEpochDay?.let(::formatDate),
+            targetStartSection = adjustment.targetStartSection,
+            targetEndSection = adjustment.targetEndSection,
+            targetStart = adjustment.targetStartMinute?.let(::formatClock),
+            targetEnd = adjustment.targetEndMinute?.let(::formatClock),
+            note = adjustment.note,
+        )
+    }
+
+    /* DTO 转日期级覆盖,无法解析的字段按缺省值收敛 */
+    private fun toAdjustment(dto: PortableAdjustment, sessionIds: Set<String>): SessionAdjustment? {
+        if (dto.id.isEmpty() || dto.sessionId !in sessionIds) return null
+        val original = parseDate(dto.originalDate) ?: return null
+        val kind = AdjustmentKind.values().firstOrNull { it.name == dto.kind } ?: AdjustmentKind.CANCEL
+        val target = dto.targetDate?.let(::parseDate)
+        if (kind == AdjustmentKind.RESCHEDULE && target == null) return null
+        return SessionAdjustment(
+            id = dto.id,
+            sessionId = dto.sessionId,
+            originalEpochDay = original,
+            kind = kind,
+            targetEpochDay = target,
+            targetStartSection = dto.targetStartSection?.takeIf { it >= 1 },
+            targetEndSection = dto.targetEndSection?.takeIf { it >= 1 },
+            targetStartMinute = dto.targetStart?.let(::parseClock),
+            targetEndMinute = dto.targetEnd?.let(::parseClock),
+            note = dto.note,
         )
     }
 
@@ -61,6 +103,7 @@ object PortableMapper {
         } else {
             AppData.CURRENT_SCHEMA_VERSION
         }
+        val sessionIds = sessions.map { it.id }.toSet()
         return AppData(
             schemaVersion = schemaVersion,
             activeTimetableId = content.activeTimetableId,
@@ -69,6 +112,8 @@ object PortableMapper {
             sessions = sessions,
             events = content.events.map(::toEvent),
             settings = toSettings(content.settings),
+            adjustments = content.adjustments.mapNotNull { toAdjustment(it, sessionIds) }
+                .distinctBy { it.sessionId to it.originalEpochDay },
         )
     }
 

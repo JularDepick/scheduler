@@ -1,11 +1,13 @@
 package io.github.julardepick.scheduler.data.repository
 
+import io.github.julardepick.scheduler.data.model.AdjustmentKind
 import io.github.julardepick.scheduler.data.model.AppData
 import io.github.julardepick.scheduler.data.model.Course
 import io.github.julardepick.scheduler.data.model.CourseColorKey
 import io.github.julardepick.scheduler.data.model.ScheduleEvent
 import io.github.julardepick.scheduler.data.model.SectionSlot
 import io.github.julardepick.scheduler.data.model.Session
+import io.github.julardepick.scheduler.data.model.SessionAdjustment
 import io.github.julardepick.scheduler.data.model.Timetable
 import io.github.julardepick.scheduler.data.model.UserSettings
 import io.github.julardepick.scheduler.data.model.defaultSections
@@ -32,6 +34,7 @@ data class CourseDeletion(
     val course: Course,
     val sessions: List<Session>,
     val events: List<ScheduleEvent>,
+    val adjustments: List<SessionAdjustment> = emptyList(),
 )
 
 /* 课表删除的撤销快照,课表、课程、课次与引用其课程的日程一并留存 */
@@ -40,6 +43,7 @@ data class TimetableDeletion(
     val courses: List<Course>,
     val sessions: List<Session>,
     val events: List<ScheduleEvent>,
+    val adjustments: List<SessionAdjustment> = emptyList(),
 )
 
 /*
@@ -140,7 +144,7 @@ class SchedulerRepository(
     /* 只读快照,供非界面消费者一次性读取 */
     fun snapshot(): AppData = _data.value
 
-    /* 生成实体标识,前缀固定为 tt、c、sn、e */
+    /* 生成实体标识,前缀固定为 tt、c、sn、e 与 ad */
     fun newId(prefix: String): String = prefix + ID_SEPARATOR + UUID.randomUUID()
 
     /* 当前课表,界面只操作活动课表 */
@@ -149,6 +153,21 @@ class SchedulerRepository(
     /* 更新活动课表,并把总周数与节次表收敛到合法范围 */
     fun updateTimetable(transform: (Timetable) -> Timetable) = mutate { data ->
         val current = activeTimetableOf(data) ?: return@mutate data
+        applyTimetableUpdate(data, current.id, transform)
+    }
+
+    /* 按标识更新指定课表,供批量套用节次表与副本配置使用 */
+    fun updateTimetableById(timetableId: String, transform: (Timetable) -> Timetable) = mutate { data ->
+        if (data.timetables.none { it.id == timetableId }) return@mutate data
+        applyTimetableUpdate(data, timetableId, transform)
+    }
+
+    private fun applyTimetableUpdate(
+        data: AppData,
+        timetableId: String,
+        transform: (Timetable) -> Timetable,
+    ): AppData {
+        val current = data.timetables.firstOrNull { it.id == timetableId } ?: return data
         val updated = sanitizeTimetable(transform(current)).copy(id = current.id)
         val timetables = data.timetables.map { if (it.id == current.id) updated else it }
         val sessions = if (updated.totalWeeks == current.totalWeeks) {
@@ -163,7 +182,7 @@ class SchedulerRepository(
                 }
             }
         }
-        data.copy(timetables = timetables, sessions = sessions)
+        return withPrunedAdjustments(data.copy(timetables = timetables, sessions = sessions))
     }
 
     /* 切换活动课表,标识不存在时保持不变 */
@@ -208,12 +227,23 @@ class SchedulerRepository(
                     timetableId = newTimetableId,
                 )
             }
+            val sessionIds = mutableMapOf<String, String>()
             val copiedSessions = data.sessions
                 .filter { it.courseId in courseIds }
                 .map { session ->
+                    val copiedId = newId(SESSION_ID_PREFIX)
+                    sessionIds[session.id] = copiedId
                     session.copy(
-                        id = newId(SESSION_ID_PREFIX),
+                        id = copiedId,
                         courseId = courseIds.getValue(session.courseId),
+                    )
+                }
+            val copiedAdjustments = data.adjustments
+                .filter { it.sessionId in sessionIds }
+                .map { adjustment ->
+                    adjustment.copy(
+                        id = newId(ADJUSTMENT_ID_PREFIX),
+                        sessionId = sessionIds.getValue(adjustment.sessionId),
                     )
                 }
             data.copy(
@@ -221,24 +251,29 @@ class SchedulerRepository(
                 timetables = data.timetables + timetable,
                 courses = data.courses + copiedCourses,
                 sessions = data.sessions + copiedSessions,
+                adjustments = data.adjustments + copiedAdjustments,
             )
         }
         return newTimetableId
     }
 
-    /* 删除课表,连带删除其课程与课次并清空相关日程引用 */
+    /* 删除课表,连带删除其课程、课次与日期级覆盖并清空相关日程引用 */
     fun deleteTimetable(timetableId: String) = mutate { data ->
         if (data.timetables.none { it.id == timetableId }) return@mutate data
         val courseIds = data.courses.filter { it.timetableId == timetableId }.map { it.id }.toSet()
+        val sessionIds = data.sessions.filter { it.courseId in courseIds }.map { it.id }.toSet()
         withDefaultTimetable(
-            data.copy(
-                timetables = data.timetables.filterNot { it.id == timetableId },
-                courses = data.courses.filterNot { it.timetableId == timetableId },
-                sessions = data.sessions.filterNot { it.courseId in courseIds },
-                events = data.events.map { event ->
-                    val courseId = event.courseId
-                    if (courseId != null && courseId in courseIds) event.copy(courseId = null) else event
-                },
+            withPrunedAdjustments(
+                data.copy(
+                    timetables = data.timetables.filterNot { it.id == timetableId },
+                    courses = data.courses.filterNot { it.timetableId == timetableId },
+                    sessions = data.sessions.filterNot { it.courseId in courseIds },
+                    events = data.events.map { event ->
+                        val courseId = event.courseId
+                        if (courseId != null && courseId in courseIds) event.copy(courseId = null) else event
+                    },
+                    adjustments = data.adjustments.filterNot { it.sessionId in sessionIds },
+                ),
             ),
         )
     }
@@ -253,19 +288,26 @@ class SchedulerRepository(
         val timetable = current.timetables.firstOrNull { it.id == timetableId } ?: return null
         val courses = current.courses.filter { it.timetableId == timetableId }
         val courseIds = courses.map { it.id }.toSet()
+        val sessions = current.sessions.filter { it.courseId in courseIds }
+        val sessionIds = sessions.map { it.id }.toSet()
         val deletion = TimetableDeletion(
             timetable = timetable,
             courses = courses,
-            sessions = current.sessions.filter { it.courseId in courseIds },
+            sessions = sessions,
             events = current.events.filter { it.courseId in courseIds },
+            adjustments = current.adjustments.filter { it.sessionId in sessionIds },
         )
         deleteTimetable(timetableId)
         return deletion
     }
 
-    /* 撤销课表删除: 课表、课程、课次与日程的课程引用一并还原,已存在的不重复写入 */
+    /* 撤销课表删除: 课表、课程、课次、日期级覆盖与日程的课程引用一并还原,已存在的不重复写入 */
     fun restoreTimetable(deletion: TimetableDeletion) = mutate { data ->
         if (data.timetables.any { it.id == deletion.timetable.id }) return@mutate data
+        val adjustmentKeys = data.adjustments.map { it.sessionId to it.originalEpochDay }.toSet()
+        val restoredAdjustments = deletion.adjustments.filterNot {
+            it.sessionId to it.originalEpochDay in adjustmentKeys
+        }
         data.copy(
             timetables = data.timetables + deletion.timetable,
             courses = data.courses + deletion.courses.filterNot { kept ->
@@ -277,6 +319,7 @@ class SchedulerRepository(
             events = data.events.map { event ->
                 deletion.events.firstOrNull { it.id == event.id } ?: event
             },
+            adjustments = data.adjustments + restoredAdjustments,
         )
     }
 
@@ -303,15 +346,19 @@ class SchedulerRepository(
         val replaced = sessions.map { session ->
             sanitizeSession(data.copy(courses = courses), session.copy(courseId = normalized.id))
         }
-        data.copy(courses = courses, sessions = kept + replaced)
+        withPrunedAdjustments(data.copy(courses = courses, sessions = kept + replaced))
     }
 
-    /* 删除课程,连带删除其课次并清空日程的课程引用 */
+    /* 删除课程,连带删除其课次与日期级覆盖并清空日程的课程引用 */
     fun deleteCourse(courseId: String) = mutate { data ->
-        data.copy(
-            courses = data.courses.filterNot { it.id == courseId },
-            sessions = data.sessions.filterNot { it.courseId == courseId },
-            events = data.events.map { if (it.courseId == courseId) it.copy(courseId = null) else it },
+        val sessionIds = data.sessions.filter { it.courseId == courseId }.map { it.id }.toSet()
+        withPrunedAdjustments(
+            data.copy(
+                courses = data.courses.filterNot { it.id == courseId },
+                sessions = data.sessions.filterNot { it.courseId == courseId },
+                events = data.events.map { if (it.courseId == courseId) it.copy(courseId = null) else it },
+                adjustments = data.adjustments.filterNot { it.sessionId in sessionIds },
+            ),
         )
     }
 
@@ -319,17 +366,24 @@ class SchedulerRepository(
     fun deleteCourseWithUndo(courseId: String): CourseDeletion? {
         val current = _data.value
         val course = current.courses.firstOrNull { it.id == courseId } ?: return null
+        val sessions = current.sessions.filter { it.courseId == courseId }
+        val sessionIds = sessions.map { it.id }.toSet()
         val deletion = CourseDeletion(
             course = course,
-            sessions = current.sessions.filter { it.courseId == courseId },
+            sessions = sessions,
             events = current.events.filter { it.courseId == courseId },
+            adjustments = current.adjustments.filter { it.sessionId in sessionIds },
         )
         deleteCourse(courseId)
         return deletion
     }
 
-    /* 撤销课程删除: 课程、课次与日程的课程引用一并还原,已存在的不重复写入 */
+    /* 撤销课程删除: 课程、课次、日期级覆盖与日程的课程引用一并还原,已存在的不重复写入 */
     fun restoreCourse(deletion: CourseDeletion) = mutate { data ->
+        val adjustmentKeys = data.adjustments.map { it.sessionId to it.originalEpochDay }.toSet()
+        val restoredAdjustments = deletion.adjustments.filterNot {
+            it.sessionId to it.originalEpochDay in adjustmentKeys
+        }
         data.copy(
             courses = if (data.courses.any { it.id == deletion.course.id }) {
                 data.courses
@@ -342,10 +396,11 @@ class SchedulerRepository(
             events = data.events.map { event ->
                 deletion.events.firstOrNull { it.id == event.id } ?: event
             },
+            adjustments = data.adjustments + restoredAdjustments,
         )
     }
 
-    /* 新增或替换课次,取值收敛到合法范围 */
+    /* 新增或替换课次,取值收敛到合法范围,失效的日期级覆盖同步清理 */
     fun upsertSession(session: Session) = mutate { data ->
         val normalized = sanitizeSession(data, session)
         val sessions = if (data.sessions.any { it.id == normalized.id }) {
@@ -353,20 +408,59 @@ class SchedulerRepository(
         } else {
             data.sessions + normalized
         }
-        data.copy(sessions = sessions)
+        withPrunedAdjustments(data.copy(sessions = sessions))
     }
 
-    /* 删除课次,无连带 */
+    /* 删除课次,连带清理其日期级覆盖 */
     fun deleteSession(sessionId: String) = mutate { data ->
-        data.copy(sessions = data.sessions.filterNot { it.id == sessionId })
+        withPrunedAdjustments(
+            data.copy(
+                sessions = data.sessions.filterNot { it.id == sessionId },
+                adjustments = data.adjustments.filterNot { it.sessionId == sessionId },
+            ),
+        )
     }
 
-    /* 以给定列表替换某课程的全部课次,供整门课一次提交 */
+    /* 以给定列表替换某课程的全部课次,供整门课一次提交,失效的日期级覆盖同步清理 */
     fun replaceSessions(courseId: String, sessions: List<Session>) = mutate { data ->
         val kept = data.sessions.filterNot { it.courseId == courseId }
         val replaced = sessions.map { sanitizeSession(data, it.copy(courseId = courseId)) }
-        data.copy(sessions = kept + replaced)
+        withPrunedAdjustments(data.copy(sessions = kept + replaced))
     }
+
+    /* 新增或替换日期级调课/停课,同一课次同原日期只保留一条 */
+    fun upsertAdjustment(adjustment: SessionAdjustment) = mutate { data ->
+        val normalized = sanitizeAdjustment(data, adjustment) ?: return@mutate data
+        val kept = data.adjustments.filterNot {
+            it.sessionId == normalized.sessionId && it.originalEpochDay == normalized.originalEpochDay
+        }
+        data.copy(adjustments = kept + normalized)
+    }
+
+    /* 按标识删除日期级覆盖 */
+    fun deleteAdjustment(adjustmentId: String) = mutate { data ->
+        data.copy(adjustments = data.adjustments.filterNot { it.id == adjustmentId })
+    }
+
+    /* 按课次与原日期取消覆盖 */
+    fun deleteAdjustmentFor(sessionId: String, originalEpochDay: Long) = mutate { data ->
+        data.copy(
+            adjustments = data.adjustments.filterNot {
+                it.sessionId == sessionId && it.originalEpochDay == originalEpochDay
+            },
+        )
+    }
+
+    /* 读取某课次某日的覆盖记录,不存在时为空 */
+    fun adjustmentFor(sessionId: String, originalEpochDay: Long): SessionAdjustment? =
+        _data.value.adjustments.firstOrNull {
+            it.sessionId == sessionId && it.originalEpochDay == originalEpochDay
+        }
+
+    /* 读取某课次的全部覆盖记录,按日期升序 */
+    fun adjustmentsFor(sessionId: String): List<SessionAdjustment> =
+        _data.value.adjustments.filter { it.sessionId == sessionId }
+            .sortedBy { it.originalEpochDay }
 
     /* 新增或替换日程 */
     fun upsertEvent(event: ScheduleEvent) = mutate { data ->
@@ -466,8 +560,8 @@ class SchedulerRepository(
 
     private fun emptyData(): AppData = AppData(
         schemaVersion = AppData.CURRENT_SCHEMA_VERSION,
-        /* 首次启动按竖屏单屏可容纳的工作日视图展示, 周末可在设置中开启 */
-        settings = UserSettings(showWeekend = false),
+        /* 首次启动使用品牌主题与工作周视图, 周末与动态取色可在设置中开启 */
+        settings = UserSettings(dynamicColor = false, showWeekend = false),
     )
 
     /* 至少保留一张课表并让活动标识有效,避免界面无可编辑对象 */
@@ -550,11 +644,86 @@ class SchedulerRepository(
         return data.timetables.firstOrNull { it.id == timetableId }
     }
 
+    /* 日期级覆盖收敛: 原日期必须仍是课次生效日,目标字段按类型归一 */
+    private fun sanitizeAdjustment(data: AppData, adjustment: SessionAdjustment): SessionAdjustment? {
+        val session = data.sessions.firstOrNull { it.id == adjustment.sessionId } ?: return null
+        val timetable = timetableOfCourse(data, session.courseId) ?: return null
+        val originalWeek = WeekMath.weekOf(
+            LocalDate.ofEpochDay(adjustment.originalEpochDay),
+            timetable.startEpochDay,
+        )
+        val offset = adjustment.originalEpochDay - timetable.startEpochDay
+        val weekday = Math.floorMod(offset, 7L).toInt() + 1
+        if (!WeekMath.isWeekInRange(timetable, originalWeek)) return null
+        if (weekday != session.weekday || !session.weeks.contains(originalWeek)) return null
+        if (adjustment.kind == AdjustmentKind.RESCHEDULE && adjustment.targetEpochDay == null) return null
+        if (adjustment.kind == AdjustmentKind.CANCEL) {
+            return adjustment.copy(
+                targetEpochDay = null,
+                targetStartSection = null,
+                targetEndSection = null,
+                targetStartMinute = null,
+                targetEndMinute = null,
+                note = adjustment.note.trim(),
+            )
+        }
+        val startSection = adjustment.targetStartSection?.coerceAtLeast(1)
+        val endSection = adjustment.targetEndSection?.coerceAtLeast(1)?.let { end ->
+            val start = startSection ?: session.startSection.coerceAtLeast(1)
+            maxOf(start, end)
+        }
+        val explicitRange = adjustment.targetRange
+        val startMinute = when {
+            explicitRange != null -> explicitRange.startMinute
+            adjustment.targetStartMinute != null &&
+                adjustment.targetStartMinute in 0..MINUTE_LIMIT -> adjustment.targetStartMinute
+            else -> null
+        }
+        val endMinute = when {
+            explicitRange != null -> explicitRange.endMinute
+            startMinute != null && adjustment.targetEndMinute != null &&
+                adjustment.targetEndMinute in 0..MINUTE_LIMIT &&
+                adjustment.targetEndMinute > startMinute -> adjustment.targetEndMinute
+            else -> null
+        }
+        return adjustment.copy(
+            targetEpochDay = adjustment.targetEpochDay,
+            targetStartSection = startSection,
+            targetEndSection = endSection,
+            targetStartMinute = startMinute,
+            targetEndMinute = endMinute,
+            note = adjustment.note.trim(),
+        )
+    }
+
+    /* 判断已有记录在给定数据下是否仍有效,用于清理失效覆盖 */
+    private fun adjustmentIsValid(data: AppData, adjustment: SessionAdjustment): Boolean {
+        val session = data.sessions.firstOrNull { it.id == adjustment.sessionId } ?: return false
+        val timetable = timetableOfCourse(data, session.courseId) ?: return false
+        val originalWeek = WeekMath.weekOf(
+            LocalDate.ofEpochDay(adjustment.originalEpochDay),
+            timetable.startEpochDay,
+        )
+        val offset = adjustment.originalEpochDay - timetable.startEpochDay
+        val weekday = Math.floorMod(offset, 7L).toInt() + 1
+        if (!WeekMath.isWeekInRange(timetable, originalWeek)) return false
+        if (weekday != session.weekday || !session.weeks.contains(originalWeek)) return false
+        if (adjustment.kind == AdjustmentKind.RESCHEDULE && adjustment.targetEpochDay == null) return false
+        return true
+    }
+
+    private fun withPrunedAdjustments(data: AppData): AppData {
+        if (data.adjustments.isEmpty()) return data
+        val kept = data.adjustments.filter { adjustmentIsValid(data, it) }
+        return if (kept.size == data.adjustments.size) data else data.copy(adjustments = kept)
+    }
+
     private companion object {
         const val ID_SEPARATOR: String = "-"
         const val TIMETABLE_ID_PREFIX: String = "tt"
         const val COURSE_ID_PREFIX: String = "c"
         const val SESSION_ID_PREFIX: String = "sn"
+        const val ADJUSTMENT_ID_PREFIX: String = "ad"
         const val DEFAULT_TIMETABLE_ID: String = "tt-1"
         const val DEFAULT_TIMETABLE_NAME: String = "默认课表"
         const val DEFAULT_NEW_TIMETABLE_NAME: String = "新课程表"

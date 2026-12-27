@@ -25,6 +25,7 @@ data class PortableContent(
     val timetables: List<PortableTimetable> = emptyList(),
     val events: List<PortableEvent> = emptyList(),
     val settings: PortableSettings = PortableSettings(),
+    val adjustments: List<PortableAdjustment> = emptyList(),
 )
 
 /* 课表项,课程与课次按层级内嵌,读取时由层级回填所属标识 */
@@ -93,6 +94,20 @@ data class PortableEvent(
     val courseId: String? = null,
     val note: String = "",
     val done: Boolean = false,
+)
+
+/* 日期级调课/停课,日期为 yyyy-MM-dd,时间为 HH:mm,节次可选 */
+data class PortableAdjustment(
+    val id: String = "",
+    val sessionId: String = "",
+    val originalDate: String = "",
+    val kind: String = "",
+    val targetDate: String? = null,
+    val targetStartSection: Int? = null,
+    val targetEndSection: Int? = null,
+    val targetStart: String? = null,
+    val targetEnd: String? = null,
+    val note: String = "",
 )
 
 /* 界面偏好,枚举以大写字符串承载 */

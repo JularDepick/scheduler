@@ -12,6 +12,7 @@ data class AppData(
     val sessions: List<Session> = emptyList(),
     val events: List<ScheduleEvent> = emptyList(),
     val settings: UserSettings = UserSettings(),
+    val adjustments: List<SessionAdjustment> = emptyList(),
 ) {
     companion object {
         /* 内容区结构版本,语义变化时递增 */
