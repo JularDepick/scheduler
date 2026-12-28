@@ -17,14 +17,16 @@ An offline Android app that combines a class timetable, a personal schedule, and
 
 ## Features
 
-- Today: a home tab that aggregates today's classes and schedule, highlights the current or next class, and jumps to the current week of the timetable.
-- Timetable: a weekly grid view; each course carries weekday, section range, week range with odd or even week filters, and its own color.
-- Agenda: schedule and to-do items grouped by date, supporting all-day and timed entries, completion marks, and an undone-only filter.
+- Today: a home tab that aggregates today's classes and schedule, highlights the current or next class in a warm orange hero card, and lists classes and events on a unified timeline with course details on tap.
+- Timetable: a weekly grid view; each course carries weekday, section range, week range with odd or even week filters, and its own color. Any class can be cancelled or rescheduled for a specific date, and the adjustment applies to both the timetable and Today.
+- Agenda: a week strip with schedule and to-do items grouped by date, supporting all-day and timed entries, completion marks, and an undone-only filter.
+- Course management: search, filter by weekday or color, sort by name or teacher, duplicate courses and sessions, and delete courses and sessions.
 - Multiple timetables: create, duplicate, switch, and delete timetables for different semesters.
-- Class reminders: local notifications 5, 10, 15, or 30 minutes before class, with notification and exact-alarm status shown in settings.
-- Import and export: private JSON and ICS calendar import/export, WakeUp backup import, and merge, overwrite, and replace strategies.
-- Home widget: a today's classes widget showing the next class or the day's class list.
-- Settings: term start date and total weeks, per-section class times, dynamic color, dark mode, weekend visibility, and grid density.
+- Text sharing and passphrases: generate a text summary or an offline compressed passphrase for the current or all timetables and share it via the system sheet; paste a passphrase to preview and import it.
+- Class reminders: local notifications 5, 10, 15, or 30 minutes before class; tapping a notification opens the matching class.
+- Import and export: private JSON and ICS calendar import/export, WakeUp backup import, and CSV template import, with merge, overwrite, and replace strategies.
+- Home widgets: today's classes, next class, and week overview widgets that adapt to their size and open the matching class or week on tap.
+- Settings: secondary pages for timetables, term and section times, appearance, reminders, data and backup, and about; the warm orange brand theme is used by default with dynamic color turned off.
 - Local storage: data is kept in app-private storage, with no account and no network required; see [Privacy](./PRIVACY.md) for system backup behavior.
 
 ---
