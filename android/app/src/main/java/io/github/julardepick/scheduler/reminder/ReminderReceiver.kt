@@ -16,9 +16,13 @@ import io.github.julardepick.scheduler.MainActivity
 import io.github.julardepick.scheduler.R
 import io.github.julardepick.scheduler.SchedulerApplication
 import io.github.julardepick.scheduler.domain.TimeFormat
+import io.github.julardepick.scheduler.ui.AppDeepLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 /* 提醒接收器: 到达提醒时刻发通知并续排下一条;系统时间与开机变化时重排 */
 class ReminderReceiver : BroadcastReceiver() {
@@ -69,11 +73,20 @@ class ReminderReceiver : BroadcastReceiver() {
             }
         }
         val title = if (leadMinutes > 0) "即将上课 · " + courseName else "现在上课 · " + courseName
+        val epochDay = if (startAt > 0L) {
+            Instant.ofEpochMilli(startAt).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+        } else {
+            LocalDate.now().toEpochDay()
+        }
         val tapIntent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(AppDeepLink.EXTRA_TAB, AppDeepLink.TAB_TODAY)
+            .putExtra(AppDeepLink.EXTRA_SESSION_ID, sessionId)
+            .putExtra(AppDeepLink.EXTRA_EPOCH_DAY, epochDay)
+        val id = (sessionId + ":" + startAt).hashCode()
         val contentIntent = PendingIntent.getActivity(
             context,
-            CONTENT_REQUEST_CODE,
+            id,
             tapIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -87,7 +100,6 @@ class ReminderReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
             .build()
-        val id = (sessionId + ":" + startAt).hashCode()
         runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
     }
 
@@ -110,8 +122,6 @@ class ReminderReceiver : BroadcastReceiver() {
         const val ACTION_REMIND: String = "io.github.julardepick.scheduler.action.REMIND"
 
         private const val CHANNEL_ID: String = "class_reminders"
-
-        private const val CONTENT_REQUEST_CODE: Int = 1002
 
         /* 创建通知渠道;重复调用无副作用 */
         fun ensureChannel(context: Context) {
