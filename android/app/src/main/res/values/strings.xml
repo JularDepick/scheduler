@@ -1,6 +1,38 @@
 <resources>
     <string name="app_name">Scheduler</string>
     <string name="today_widget_name">今日课程</string>
+    <string name="next_class_widget_name">下一节课</string>
+    <string name="week_overview_widget_name">本周概览</string>
+
+    <string name="widget_pending">数据未就绪</string>
+    <string name="widget_out_of_term">当前不在学期内</string>
+    <string name="widget_today_no_class">今日无课</string>
+    <string name="widget_today_finished">今日课程已结束</string>
+    <string name="widget_today_more">还有 %1$d 节</string>
+    <string name="widget_next_in_progress">正在上课</string>
+    <string name="widget_next_upcoming">下一节课</string>
+    <string name="widget_next_empty">暂无后续课程</string>
+    <string name="widget_next_today">今天 %1$s</string>
+    <string name="widget_next_tomorrow">明天 %1$s</string>
+    <string name="widget_next_date">%1$s %2$s</string>
+    <string name="widget_next_week">第 %1$d 周</string>
+    <string name="widget_week_title">第 %1$d 周</string>
+    <string name="widget_week_total">本周 %1$d 节</string>
+    <string name="widget_week_empty">本周暂无课程</string>
+    <string name="widget_week_day_count">%1$d 节</string>
+    <string name="widget_week_no_class">无课</string>
+    <string name="widget_week_no_class_short">—</string>
+    <string name="widget_week_day_title">%1$s · %2$s</string>
+    <string name="widget_week_day_first">%1$s %2$s</string>
+    <string-array name="weekday_short_names">
+        <item>一</item>
+        <item>二</item>
+        <item>三</item>
+        <item>四</item>
+        <item>五</item>
+        <item>六</item>
+        <item>日</item>
+    </string-array>
 
     <string name="share_text_title">文本分享与口令</string>
     <string name="share_text_intro">生成课程表文本摘要或压缩口令发给同学;收到口令后粘贴到下方即可预览并导入。</string>

@@ -1,8 +1,5 @@
 package io.github.julardepick.scheduler.widget
 
-import android.app.AlarmManager
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
@@ -12,39 +9,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
-import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Box
 import androidx.glance.layout.Column
-import androidx.glance.layout.ColumnScope
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import io.github.julardepick.scheduler.MainActivity
-import io.github.julardepick.scheduler.SchedulerApplication
-import io.github.julardepick.scheduler.data.repository.SchedulerRepository
+import io.github.julardepick.scheduler.R
 import io.github.julardepick.scheduler.domain.TimeFormat
+import io.github.julardepick.scheduler.ui.AppDeepLink
 import io.github.julardepick.scheduler.ui.theme.Radii
 import io.github.julardepick.scheduler.ui.theme.Spacing
 import java.time.Clock
-import java.time.LocalDate
 
-/* 今日课程组件,数据只读仓库快照,整体点击进入应用 */
+/* 今日课程组件,数据只读仓库快照,整体点击进入今日页 */
 class TodayWidget : GlanceAppWidget() {
 
     /* 四档尺寸各生成一份视图,由系统按可用空间挑选最近的一档 */
@@ -66,16 +58,8 @@ class TodayWidget : GlanceAppWidget() {
     companion object {
 
         /* 已放置的组件立即重算,未放置时不唤醒进程 */
-        fun refresh(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val component = ComponentName(context, TodayWidgetReceiver::class.java)
-            val ids = manager.getAppWidgetIds(component)
-            if (ids.isEmpty()) return
-            val intent = Intent(context, TodayWidgetReceiver::class.java)
-                .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-            context.sendBroadcast(intent)
-        }
+        fun refresh(context: Context) =
+            refreshAppWidgets(context, TodayWidgetReceiver::class.java)
     }
 }
 
@@ -90,25 +74,24 @@ class TodayWidgetReceiver : GlanceAppWidgetReceiver() {
     }
 }
 
-private fun repositoryOf(context: Context): SchedulerRepository =
-    (context.applicationContext as SchedulerApplication).container.repository
-
 @Composable
 private fun TodayWidgetContent(state: WidgetState, minuteOfDay: Int) {
     GlanceTheme(colors = WidgetPalette.theme) {
         val colors = GlanceTheme.colors
+        val context = LocalContext.current
         val size = LocalSize.current
         val compact = size.height < COMPACT_MAX_HEIGHT
+        val launch = widgetLaunchIntent(context, AppDeepLink.TAB_TODAY)
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(colors.surface)
                 .cornerRadius(Radii.panel)
-                .clickable(actionStartActivity<MainActivity>())
+                .clickable(actionStartActivity(launch))
                 .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
         ) {
             if (compact) {
-                CompactContent(state = state, minuteOfDay = minuteOfDay)
+                CompactContent(state = state, minuteOfDay = minuteOfDay, context = context)
             } else {
                 val date = dateOf(state)
                 if (date != null) {
@@ -117,29 +100,34 @@ private fun TodayWidgetContent(state: WidgetState, minuteOfDay: Int) {
                         modifier = GlanceModifier.padding(bottom = Spacing.xs),
                         style = TextStyle(
                             color = colors.onSurface,
-                            fontSize = HEADER_TEXT,
+                            fontSize = WIDGET_HEADER_TEXT,
                             fontWeight = FontWeight.Medium,
                         ),
                         maxLines = 1,
                     )
                 }
                 when (state) {
-                    is WidgetState.Pending -> HintBox("数据未就绪")
-                    is WidgetState.OutOfTerm -> HintBox("当前不在学期内")
+                    is WidgetState.Pending -> WidgetHintBox(context.getString(R.string.widget_pending))
+                    is WidgetState.OutOfTerm -> WidgetHintBox(context.getString(R.string.widget_out_of_term))
                     is WidgetState.Today -> {
                         val limit = rowLimitOf(size.height)
                         if (state.entries.isEmpty()) {
-                            HintBox("今日无课")
+                            WidgetHintBox(context.getString(R.string.widget_today_no_class))
                         } else {
-                            state.entries.take(limit).forEach { entry -> CourseRow(entry) }
+                            state.entries.take(limit).forEach { entry ->
+                                WidgetCourseRow(
+                                    entry = entry,
+                                    modifier = GlanceModifier.padding(bottom = Spacing.xxs),
+                                )
+                            }
                             val rest = state.entries.size - limit
                             if (rest > 0) {
                                 Text(
-                                    text = "还有 " + rest + " 节",
+                                    text = context.getString(R.string.widget_today_more, rest),
                                     modifier = GlanceModifier.padding(top = Spacing.xxs),
                                     style = TextStyle(
                                         color = colors.onSurfaceVariant,
-                                        fontSize = BODY_TEXT,
+                                        fontSize = WIDGET_BODY_TEXT,
                                     ),
                                     maxLines = 1,
                                 )
@@ -154,86 +142,25 @@ private fun TodayWidgetContent(state: WidgetState, minuteOfDay: Int) {
 
 /* 小尺寸只显示下一节课的课程名、时间与地点 */
 @Composable
-private fun ColumnScope.CompactContent(state: WidgetState, minuteOfDay: Int) {
+private fun CompactContent(state: WidgetState, minuteOfDay: Int, context: Context) {
     when (state) {
-        is WidgetState.Pending -> HintText("数据未就绪")
-        is WidgetState.OutOfTerm -> HintText("当前不在学期内")
+        is WidgetState.Pending -> WidgetHintText(context.getString(R.string.widget_pending))
+        is WidgetState.OutOfTerm -> WidgetHintText(context.getString(R.string.widget_out_of_term))
         is WidgetState.Today -> {
             val next = WidgetData.nextOf(state.entries, minuteOfDay)
             when {
-                state.entries.isEmpty() -> HintText("今日无课")
-                next == null -> HintText("今日课程已结束")
-                else -> CourseRow(next)
+                state.entries.isEmpty() -> WidgetHintText(context.getString(R.string.widget_today_no_class))
+                next == null -> WidgetHintText(context.getString(R.string.widget_today_finished))
+                else -> WidgetCourseRow(next)
             }
         }
     }
 }
 
-/* 单条课次,底色取课程色,文字取该配色的内容色 */
-@Composable
-private fun ColumnScope.CourseRow(entry: WidgetEntry) {
-    val palette = WidgetPalette.course(entry.colorKey)
-    Box(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .padding(bottom = Spacing.xxs),
-    ) {
-        Column(
-            modifier = GlanceModifier
-                .fillMaxWidth()
-                .background(palette.container)
-                .cornerRadius(Radii.control)
-                .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
-        ) {
-            Text(
-                text = entry.name,
-                style = TextStyle(
-                    color = palette.content,
-                    fontSize = TITLE_TEXT,
-                    fontWeight = FontWeight.Medium,
-                ),
-                maxLines = 1,
-            )
-            Text(
-                text = subtitleOf(entry),
-                style = TextStyle(color = palette.content, fontSize = BODY_TEXT),
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ColumnScope.HintBox(text: String) {
-    Box(
-        modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
-        contentAlignment = Alignment.Center,
-    ) {
-        HintText(text)
-    }
-}
-
-@Composable
-private fun HintText(text: String) {
-    Text(
-        text = text,
-        style = TextStyle(
-            color = GlanceTheme.colors.onSurfaceVariant,
-            fontSize = BODY_TEXT,
-        ),
-        maxLines = 2,
-    )
-}
-
-private fun dateOf(state: WidgetState): LocalDate? = when (state) {
+private fun dateOf(state: WidgetState): java.time.LocalDate? = when (state) {
     is WidgetState.Pending -> null
     is WidgetState.OutOfTerm -> state.date
     is WidgetState.Today -> state.date
-}
-
-private fun subtitleOf(entry: WidgetEntry): String {
-    val time = TimeFormat.clockRange(entry.startMinute, entry.endMinute)
-    return if (entry.location.isBlank()) time else time + " · " + entry.location
 }
 
 /* 响应式尺寸: 一行只看下一节,列表档随高度递增到最多六条 */
@@ -259,17 +186,3 @@ private fun rowLimitOf(height: Dp): Int = when {
     height < LARGE_MIN_HEIGHT -> LARGE_ROWS
     else -> WidgetData.MAX_ENTRIES
 }
-
-private val HEADER_TEXT = 12.sp
-private val TITLE_TEXT = 14.sp
-private val BODY_TEXT = 12.sp
-
-/* 不改变数据来源,只触发重算的系统广播 */
-private val REFRESH_ACTIONS: Set<String> = setOf(
-    Intent.ACTION_DATE_CHANGED,
-    Intent.ACTION_TIMEZONE_CHANGED,
-    Intent.ACTION_BOOT_COMPLETED,
-    Intent.ACTION_LOCALE_CHANGED,
-    Intent.ACTION_MY_PACKAGE_REPLACED,
-    AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
-)

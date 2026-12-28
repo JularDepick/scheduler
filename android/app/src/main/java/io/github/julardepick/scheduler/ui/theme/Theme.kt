@@ -20,9 +20,9 @@ import io.github.julardepick.scheduler.data.model.GridDensity
 /* 深色配色,暖炭底配浅橙强调,靠面差与浅描边区分层次 */
 private val DarkColorScheme = darkColorScheme(
     primary = PrimaryDark,
-    onPrimary = Color(0xFF4A1C00),
-    primaryContainer = Color(0xFF6B2C0B),
-    onPrimaryContainer = Color(0xFFFFDBC8),
+    onPrimary = OnPrimaryDark,
+    primaryContainer = PrimaryContainerDark,
+    onPrimaryContainer = OnPrimaryContainerDark,
     secondary = SecondaryDark,
     onSecondary = Color(0xFF382B20),
     secondaryContainer = Color(0xFF4A3D31),
@@ -58,9 +58,9 @@ private val DarkColorScheme = darkColorScheme(
 /* 亮色配色,暖白纸面配近白卡片面,低对比但层次清楚 */
 private val LightColorScheme = lightColorScheme(
     primary = PrimaryLight,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFE1CE),
-    onPrimaryContainer = Color(0xFF3A1602),
+    onPrimary = OnPrimaryLight,
+    primaryContainer = PrimaryContainerLight,
+    onPrimaryContainer = OnPrimaryContainerLight,
     secondary = SecondaryLight,
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFF1E4D8),

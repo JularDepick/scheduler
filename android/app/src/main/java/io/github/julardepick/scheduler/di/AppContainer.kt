@@ -20,7 +20,7 @@ import io.github.julardepick.scheduler.data.transcode.wakeup.WakeupCodec
 import io.github.julardepick.scheduler.reminder.ReminderReceiver
 import io.github.julardepick.scheduler.reminder.ReminderScheduler
 import io.github.julardepick.scheduler.ui.AppMetadata
-import io.github.julardepick.scheduler.widget.TodayWidget
+import io.github.julardepick.scheduler.widget.refreshAllWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,7 +65,7 @@ class AppContainer(
     /* 夜间模式与字号变化只对已注册接收器可见,组件据此重取配色 */
     private val appearanceReceiver: BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            TodayWidget.refresh(context)
+            refreshAllWidgets(context)
         }
     }
 
@@ -78,7 +78,7 @@ class AppContainer(
         /* 数据落盘后立即刷新组件与提醒,不必等待周期更新 */
         applicationScope.launch {
             repository.changeCount.drop(1).collect {
-                TodayWidget.refresh(context)
+                refreshAllWidgets(context)
                 ReminderScheduler.reschedule(context, repository.snapshot())
             }
         }
