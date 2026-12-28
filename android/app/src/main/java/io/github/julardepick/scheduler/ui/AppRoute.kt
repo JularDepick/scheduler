@@ -28,6 +28,8 @@ sealed interface AppRoute {
     data object SettingsData : AppRoute
 
     data object SettingsAbout : AppRoute
+
+    data object ShareText : AppRoute
 }
 
 /* 路由编码为字符串,以竖线分隔栈内路由,以冒号分隔字段 */
@@ -40,6 +42,7 @@ internal fun encodeRoute(route: AppRoute): String = when (route) {
     AppRoute.SettingsReminders -> ROUTE_SETTINGS_REMINDERS
     AppRoute.SettingsData -> ROUTE_SETTINGS_DATA
     AppRoute.SettingsAbout -> ROUTE_SETTINGS_ABOUT
+    AppRoute.ShareText -> ROUTE_SHARE_TEXT
     is AppRoute.CourseEdit -> listOf(
         ROUTE_COURSE_EDIT,
         route.courseId.orEmpty(),
@@ -57,6 +60,7 @@ internal fun decodeRoute(text: String): AppRoute? {
     if (text == ROUTE_SETTINGS_REMINDERS) return AppRoute.SettingsReminders
     if (text == ROUTE_SETTINGS_DATA) return AppRoute.SettingsData
     if (text == ROUTE_SETTINGS_ABOUT) return AppRoute.SettingsAbout
+    if (text == ROUTE_SHARE_TEXT) return AppRoute.ShareText
     val parts = text.split(ROUTE_FIELD_SEPARATOR)
     if (parts.firstOrNull() == ROUTE_COURSE_EDIT) {
         return AppRoute.CourseEdit(
@@ -86,5 +90,6 @@ private const val ROUTE_SETTINGS_APPEARANCE = "settings_appearance"
 private const val ROUTE_SETTINGS_REMINDERS = "settings_reminders"
 private const val ROUTE_SETTINGS_DATA = "settings_data"
 private const val ROUTE_SETTINGS_ABOUT = "settings_about"
+private const val ROUTE_SHARE_TEXT = "share_text"
 private const val ROUTE_FIELD_SEPARATOR = ":"
 private const val ROUTE_STACK_SEPARATOR = "|"

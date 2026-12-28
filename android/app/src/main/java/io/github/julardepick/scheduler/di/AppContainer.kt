@@ -12,7 +12,9 @@ import io.github.julardepick.scheduler.data.store.ContentCodec
 import io.github.julardepick.scheduler.data.store.JsonFileStore
 import io.github.julardepick.scheduler.data.store.StorageLayout
 import io.github.julardepick.scheduler.data.transcode.CodecRegistry
+import io.github.julardepick.scheduler.data.transcode.csv.CsvScheduleCodec
 import io.github.julardepick.scheduler.data.transcode.ics.IcsCodec
+import io.github.julardepick.scheduler.data.transcode.passphrase.PassphraseCodec
 import io.github.julardepick.scheduler.data.transcode.privateformat.PrivateFormatCodec
 import io.github.julardepick.scheduler.data.transcode.wakeup.WakeupCodec
 import io.github.julardepick.scheduler.reminder.ReminderReceiver
@@ -53,6 +55,8 @@ class AppContainer(
             PrivateFormatCodec(exportService),
             IcsCodec(),
             WakeupCodec(),
+            CsvScheduleCodec(),
+            PassphraseCodec(),
         ),
     )
 

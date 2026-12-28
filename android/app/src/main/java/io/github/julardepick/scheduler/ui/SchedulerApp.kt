@@ -62,6 +62,7 @@ import io.github.julardepick.scheduler.ui.settings.SettingsScreen
 import io.github.julardepick.scheduler.ui.settings.TermSectionsScreen
 import io.github.julardepick.scheduler.ui.settings.TimetableManageScreen
 import io.github.julardepick.scheduler.ui.settings.loadNoticeOf
+import io.github.julardepick.scheduler.ui.share.ShareTextScreen
 import io.github.julardepick.scheduler.ui.theme.Control
 import io.github.julardepick.scheduler.ui.theme.LocalAppTypography
 import io.github.julardepick.scheduler.ui.theme.LocalSemanticColors
@@ -481,9 +482,16 @@ private fun AppContentArea(
                             codecs = codecs,
                             onImport = { onPushRoute(AppRoute.Import) },
                             onBack = onPopRoute,
+                            onShareText = { onPushRoute(AppRoute.ShareText) },
                         )
 
                         AppRoute.SettingsAbout -> AboutScreen(onBack = onPopRoute)
+
+                        AppRoute.ShareText -> ShareTextScreen(
+                            repository = repository,
+                            importService = importService,
+                            onBack = onPopRoute,
+                        )
                     }
                 }
             }
